@@ -29,9 +29,12 @@ namespace Armada.Core.Services
         #region Public-Members
 
         /// <summary>
-        /// MCP base URL advertised by the Admiral at the last handshake acknowledgement, or null.
+        /// MCP address usable by processes on this host after the last handshake, or null.
         /// </summary>
         public string? McpBaseUrl { get; private set; } = null;
+
+        /// <summary>Local relay used when the Admiral advertises its own loopback listener behind a gateway.</summary>
+        public string? LocalMcpUrl { get; init; }
 
         /// <summary>
         /// Capability flags the Admiral reported missing in its last handshake acknowledgement; empty when this Harbor is
@@ -409,7 +412,7 @@ namespace Armada.Core.Services
         {
             if (message is HarborHandshakeAck ack)
             {
-                McpBaseUrl = ack.McpBaseUrl;
+                McpBaseUrl = LocalMcpUrl ?? ack.McpBaseUrl;
                 MissingCapabilities = ack.MissingCapabilities != null ? new List<string>(ack.MissingCapabilities) : new List<string>();
                 if (!ack.Accepted)
                 {
@@ -418,8 +421,8 @@ namespace Armada.Core.Services
                 }
                 else
                 {
-                    _Logging.Info(_Header + "handshake accepted; mcp=" + (ack.McpBaseUrl ?? "(none)"));
-                    LogEntry(_LogClassifier.Link(HarborLogDirection.In, "Handshake accepted by Admiral. MCP=" + (ack.McpBaseUrl ?? "(none)"), HarborLogOutcomeEnum.Ok));
+                    _Logging.Info(_Header + "handshake accepted; mcp=" + (McpBaseUrl ?? "(none)"));
+                    LogEntry(_LogClassifier.Link(HarborLogDirection.In, "Handshake accepted by Admiral. MCP=" + (McpBaseUrl ?? "(none)"), HarborLogOutcomeEnum.Ok));
                     _LinkStatistics.RecordAccepted(_Time.GetUtcNow().UtcDateTime);
                     // Job messages are acknowledged in heartbeat acknowledgements; without heartbeats nothing would ever be
                     // acknowledged, so drop what the Admiral already has and then drop each message once written.

@@ -23,6 +23,12 @@ namespace Armada.Harbor
     {
         #region Public-Members
 
+        /// <summary>Optional HTTP transport for the pinned LAN gateway upgrade, shared across reconnects.</summary>
+        public HttpMessageInvoker? GatewayInvoker { get; init; }
+
+        /// <summary>Worker-local MCP relay for the lifetime of this host.</summary>
+        public string? LocalMcpUrl { get; init; }
+
         /// <summary>Raised when the link state changes. May be called on any thread.</summary>
         public Action<HarborLinkStateEnum>? OnLinkState { get; set; }
 
@@ -167,7 +173,7 @@ namespace Armada.Harbor
             {
                 // Checked on every session, so a CLI installed while Harbor runs is offered after the next reconnect.
                 List<HarborCapability> capabilities = BuildCapabilities();
-                using (WebSocketHarborTransport transport = new WebSocketHarborTransport(new Uri(_Settings.ServerLinkUrl), BuildHeaders()))
+                using (WebSocketHarborTransport transport = new WebSocketHarborTransport(new Uri(_Settings.ServerLinkUrl), BuildHeaders()) { UpgradeInvoker = GatewayInvoker })
                 {
                     HarborLinkClient client = new HarborLinkClient(
                         _Settings.HarborId,
@@ -180,7 +186,7 @@ namespace Armada.Harbor
                         Log,
                         jobRunner,
                         dockManager,
-                        usageProbe: usageProbeRunner);
+                        usageProbe: usageProbeRunner) { LocalMcpUrl = LocalMcpUrl };
                     // API keys for this Harbor's logins are written here, never on the Admiral; a deleted login's scoped
                     // Claude Keychain item is removed here. The writer is built per request so it uses the current planner.
                     client.RuntimeLoginSecrets = request => new Armada.Runtimes.Logins.RuntimeLoginSecretWriter().Handle(request);
@@ -229,7 +235,7 @@ namespace Armada.Harbor
                         OnDetail?.Invoke("The connection to the Admiral closed. Trying again in 3 seconds.");
                         Info("Link closed; retrying in 3s", HarborLogCategoryEnum.Link, HarborLogOutcomeEnum.Failed);
                     }
-                    catch (OperationCanceledException)
+                    catch (OperationCanceledException) when (token.IsCancellationRequested || GatewayInvoker == null)
                     {
                         break;
                     }
@@ -295,6 +301,12 @@ namespace Armada.Harbor
         {
             Dictionary<string, string> headers = new Dictionary<string, string>();
             if (!String.IsNullOrWhiteSpace(_Settings.AccessKey)) headers["x-access-key"] = _Settings.AccessKey;
+            if (GatewayInvoker != null)
+            {
+                headers["x-armada-harbor-id"] = _Settings.HarborId;
+                headers["x-armada-name"] = Uri.EscapeDataString(_Settings.Name);
+                return headers;
+            }
             if (!String.IsNullOrWhiteSpace(_Settings.Secret)) headers["x-secret-key"] = _Settings.Secret;
             // Informational only: the Admiral takes the owning user from the AccessKey credential and ignores
             // x-user-guid; x-tenant-guid applies to a credential-less loopback link or a global-admin credential.

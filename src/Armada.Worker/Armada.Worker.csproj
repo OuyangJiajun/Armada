@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><OutputType>Exe</OutputType></PropertyGroup>
+  <ItemGroup>
+    <Compile Remove="Tests/**/*.cs" />
+    <InternalsVisibleTo Include="Armada.Worker.Tests" />
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <ProjectReference Include="../Armada.Runtimes/Armada.Runtimes.csproj" />
+    <Compile Include="../Armada.Harbor/HarborAppSettings.cs" />
+    <Compile Include="../Armada.Harbor/HarborAppearanceEnum.cs" />
+    <Compile Include="../Armada.Harbor/HarborLinkHost.cs" />
+    <Compile Include="../Armada.Harbor/HarborLinkStateEnum.cs" />
+  </ItemGroup>
+</Project>

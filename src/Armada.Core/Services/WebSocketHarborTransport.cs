@@ -21,6 +21,9 @@ namespace Armada.Core.Services
         /// </summary>
         public const int MaxMessageBytes = 128 * 1024 * 1024;
 
+        /// <summary>Optional caller-owned HTTP transport for the WebSocket upgrade, including its TLS policy.</summary>
+        public HttpMessageInvoker? UpgradeInvoker { get; init; }
+
         #endregion
 
         #region Private-Members
@@ -60,7 +63,10 @@ namespace Armada.Core.Services
                     _Socket.Options.SetRequestHeader(header.Key, header.Value);
             }
 
-            await _Socket.ConnectAsync(_ServerUri, token).ConfigureAwait(false);
+            if (UpgradeInvoker == null)
+                await _Socket.ConnectAsync(_ServerUri, token).ConfigureAwait(false);
+            else
+                await _Socket.ConnectAsync(_ServerUri, UpgradeInvoker, token).ConfigureAwait(false);
         }
 
         /// <inheritdoc />

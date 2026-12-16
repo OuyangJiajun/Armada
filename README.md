@@ -10,6 +10,10 @@
   <em>v1.7.0</em>
 </p>
 
+> **Fork notes** · In Captains, choose Codex, the execution host and the login to load the available models and reasoning levels. A selected Harbor stays pinned. On the Admiral, keeping all fields at their defaults preserves automatic routing.
+>
+> For headless workers on a private Windows network, see the [LAN deployment and pairing guide](examples/windows-lan/README.md). Build the Dashboard, Server and workers from this fork to use these changes. Upstream release binaries do not include the fork-specific worker.
+
 <p align="center">
   <a href="#why-armada">Why Armada</a> |
   <a href="#use-cases">Use Cases</a> |
