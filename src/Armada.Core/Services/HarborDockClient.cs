@@ -20,9 +20,9 @@ namespace Armada.Core.Services
         public int ResolveTimeoutMs { get; set; } = 30000;
 
         /// <summary>
-        /// How long to wait for a Harbor to create a dock (which may include a first clone).
+        /// How long to wait for a Harbor to create a dock, including fetch and up to 45 minutes of checkout.
         /// </summary>
-        public int ProvisionTimeoutMs { get; set; } = 600000;
+        public int ProvisionTimeoutMs { get; set; } = 50 * 60 * 1000;
 
         /// <summary>
         /// How long to wait for a Harbor to remove a dock.

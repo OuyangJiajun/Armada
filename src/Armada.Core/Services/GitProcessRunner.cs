@@ -74,7 +74,7 @@ namespace Armada.Core.Services
 
         /// <summary>
         /// Run a git or gh process and return its exit code and output without throwing on a non-zero exit.
-        /// Launches with LC_ALL=C. Throws <see cref="TimeoutException"/> after 120 seconds.
+        /// Launches with LC_ALL=C. Allows up to 45 minutes for worktree creation and two minutes for other commands.
         /// </summary>
         internal async Task<GitProcessResult> ExecuteProcessAsync(string? workingDirectory, string command, CancellationToken token, params string[] args)
         {
@@ -126,6 +126,9 @@ namespace Armada.Core.Services
 
         internal async Task<GitProcessResult> ExecuteProcessCoreAsync(string? workingDirectory, string command, int[]? expectedExitCodes, CancellationToken token, params string[] args)
         {
+            // A fresh worktree materializes every tracked file. Keep its budget below the
+            // Harbor provision deadline, including time for the targeted fetch.
+            int timeoutSeconds = command == "git" && args.Length >= 2 && args[0] == "worktree" && args[1] == "add" ? 45 * 60 : 120;
             if (_Git.CommandsExecutor != null)
             {
                 HostCommandResult remote = await _Git.CommandsExecutor.RunAsync(new HostCommandRequest
@@ -133,10 +136,10 @@ namespace Armada.Core.Services
                     Executable = command,
                     WorkingDirectory = workingDirectory ?? String.Empty,
                     Arguments = new List<string>(args),
-                    TimeoutMs = 120000,
+                    TimeoutMs = timeoutSeconds * 1000,
                     ExpectedExitCodes = expectedExitCodes != null ? new List<int>(expectedExitCodes) : new List<int>()
                 }, token).ConfigureAwait(false);
-                if (remote.TimedOut) throw new TimeoutException(command + " timed out after 120 seconds: " + remote.StandardError.Trim());
+                if (remote.TimedOut) throw new TimeoutException(command + " timed out after " + timeoutSeconds + " seconds: " + remote.StandardError.Trim());
                 return new GitProcessResult
                 {
                     ExitCode = remote.ExitCode,
@@ -163,9 +166,7 @@ namespace Armada.Core.Services
                 startInfo.ArgumentList.Add(arg);
             }
 
-            // 120s timeout: clone/push/fetch of large repos over slow connections
-            // can easily exceed 30s, especially in CI or container environments.
-            using CancellationTokenSource timeoutCts = new CancellationTokenSource(TimeSpan.FromSeconds(120));
+            using CancellationTokenSource timeoutCts = new CancellationTokenSource(TimeSpan.FromSeconds(timeoutSeconds));
             using CancellationTokenSource linkedCts = CancellationTokenSource.CreateLinkedTokenSource(token, timeoutCts.Token);
 
             using Process process = new Process { StartInfo = startInfo };
@@ -191,7 +192,7 @@ namespace Armada.Core.Services
             {
                 try { process.Kill(entireProcessTree: true); } catch { }
                 if (token.IsCancellationRequested) throw;
-                throw new TimeoutException(command + " timed out after 120 seconds");
+                throw new TimeoutException(command + " timed out after " + timeoutSeconds + " seconds");
             }
         }
 

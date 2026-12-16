@@ -82,7 +82,9 @@ namespace Armada.Core.Services
             // Every provisioning attempt owns a distinct path, including redispatches of the same mission.
             // A delayed finalizer for an old dock must never remove a replacement attempt's worktree.
             Dock dock = new Dock(vessel.Id);
-            string dockDirName = (!String.IsNullOrEmpty(missionId) ? missionId : captain.Name) + "_" + dock.Id;
+            string dockDirName = LocalCheckoutBinding.IsConfigured(vessel)
+                ? BoundDockName(dock.Id)
+                : (!String.IsNullOrEmpty(missionId) ? missionId : captain.Name) + "_" + dock.Id;
             string worktreePath = Path.Combine(_Settings.DocksDirectory, vessel.Name, dockDirName);
             string normalizedRepoPath = Path.GetFullPath(repoPath);
             bool boundCheckout = LocalCheckoutBinding.IsConfigured(vessel);
@@ -377,7 +379,8 @@ namespace Armada.Core.Services
             {
                 List<Dock> previous = await _Database.Docks.EnumerateByVesselAsync(vessel.Id, token).ConfigureAwait(false);
                 bool resume = previous.Any(d => d.BranchName == branchName);
-                result = await client.ProvisionAsync(harborId, vessel, branchName, missionId + "_" + dock.Id, token, baseBranch, resume).ConfigureAwait(false);
+                string dockName = LocalCheckoutBinding.IsConfigured(vessel) ? BoundDockName(dock.Id) : missionId + "_" + dock.Id;
+                result = await client.ProvisionAsync(harborId, vessel, branchName, dockName, token, baseBranch, resume).ConfigureAwait(false);
             }
             catch (InvalidOperationException ex)
             {
@@ -756,6 +759,14 @@ namespace Armada.Core.Services
         #endregion
 
         #region Private-Methods
+
+        // Leave room for long project filenames on Windows. Bound docks require a brand-new directory
+        // and never clean up or reuse an existing path when provisioning.
+        internal static string BoundDockName(string dockId)
+        {
+            byte[] digest = System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(dockId));
+            return Convert.ToHexString(digest, 0, 5);
+        }
 
         private static bool RecentlyPrepared(string key)
             => _RecentPreparations.TryGetValue(key, out DateTime prepared) && DateTime.UtcNow - prepared < _PreparationReuse;
