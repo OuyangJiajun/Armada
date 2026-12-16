@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import VesselDetail from './VesselDetail';
-import { getVessel, listFleets, listMissionSummaries, listPipelines, getVesselReadiness, getVesselLandingPreview, updateVessel } from '../api/client';
+import { bindVesselCheckout, inspectVesselCheckouts, getVessel, listFleets, listMissionSummaries, listPipelines, getVesselReadiness, getVesselLandingPreview, updateVessel } from '../api/client';
 import { translateTemplate } from '../i18n/runtime';
 import type { Vessel } from '../types/models';
 
@@ -13,6 +13,8 @@ vi.mock('../api/client', () => ({
   createVessel: vi.fn(),
   updateVessel: vi.fn(),
   deleteVessel: vi.fn(),
+  bindVesselCheckout: vi.fn(),
+  inspectVesselCheckouts: vi.fn().mockResolvedValue({ defaultBranch: 'main', canBind: false, hosts: [] }),
   getVesselReadiness: vi.fn(),
   getVesselLandingPreview: vi.fn(),
 }));
@@ -107,6 +109,35 @@ describe('VesselDetail Dispatch', () => {
     vi.mocked(listPipelines).mockResolvedValue(page([]) as never);
     vi.mocked(getVesselReadiness).mockResolvedValue(null as never);
     vi.mocked(getVesselLandingPreview).mockResolvedValue(null as never);
+  });
+
+  it('refreshes the saved checkout, vessel paths and readiness together after binding', async () => {
+    const path = 'D:\\work\\repo';
+    const local = {
+      hostName: 'workstation', captainNames: ['A'], connected: true, source: 'Unbound' as const,
+      remoteChecked: false, ready: false, canBind: true,
+    };
+    const mapped = { ...local, source: 'Mapped' as const, path, ready: true };
+    const report = { vesselId: vessel.id, defaultBranch: 'main', canBind: true };
+    vi.mocked(inspectVesselCheckouts).mockClear()
+      .mockResolvedValueOnce({ ...report, hosts: [local] })
+      .mockResolvedValueOnce({ ...report, hosts: [mapped] });
+    vi.mocked(bindVesselCheckout).mockResolvedValueOnce(mapped);
+    vi.mocked(getVessel).mockResolvedValueOnce(vessel).mockResolvedValueOnce({ ...vessel, workingDirectory: path });
+    vi.mocked(getVesselReadiness).mockClear();
+    render(
+      <MemoryRouter initialEntries={['/vessels/vsl_1']}>
+        <Routes><Route path="/vessels/:id" element={<VesselDetail />} /></Routes>
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(await screen.findByText('Bind directory'));
+    fireEvent.change(screen.getByLabelText(/Absolute path to an existing project/), { target: { value: path } });
+    fireEvent.click(screen.getByText('Save binding'));
+    await waitFor(() => expect(screen.getAllByText(path)).toHaveLength(2));
+    expect(getVesselReadiness).toHaveBeenCalledTimes(2);
+    expect(inspectVesselCheckouts).toHaveBeenCalledTimes(2);
+    expect(screen.getByText('Directory binding saved.')).toBeInTheDocument();
   });
 
   it('opens Dispatch with this vessel preselected', async () => {

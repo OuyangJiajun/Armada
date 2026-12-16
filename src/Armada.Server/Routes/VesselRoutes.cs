@@ -207,6 +207,11 @@ namespace Armada.Server.Routes
                     { req.Http.Response.StatusCode = 400; return new ApiErrorResponse { Error = ApiResultEnum.BadRequest, Message = RemovedConcurrencyFields.Message }; }
                 Vessel vessel = JsonSerializer.Deserialize<Vessel>(req.Http.Request.DataAsString, _jsonOptions)
                     ?? throw new InvalidOperationException("Request body could not be deserialized as Vessel.");
+                if (LocalCheckoutBinding.IsAdminDirectory(vessel.LocalPath))
+                {
+                    req.Http.Response.StatusCode = 400;
+                    return new ApiErrorResponse { Error = ApiResultEnum.BadRequest, Message = "Create the vessel first, then use checkout binding to connect an existing checkout." };
+                }
                 using (JsonDocument body = JsonDocument.Parse(req.Http.Request.DataAsString))
                 {
                     if (!body.RootElement.EnumerateObject().Any(p => String.Equals(p.Name, "maxParallelVoyages", StringComparison.OrdinalIgnoreCase)))
@@ -294,9 +299,9 @@ namespace Armada.Server.Routes
                 { req.Http.Response.StatusCode = 400; return new ApiErrorResponse { Error = ApiResultEnum.BadRequest, Message = missingFields }; }
                 Vessel updated = JsonSerializer.Deserialize<Vessel>(req.Http.Request.DataAsString, _jsonOptions)
                     ?? throw new InvalidOperationException("Request body could not be deserialized as Vessel.");
-                updated = EntityUpdateMerger.MergeVessel(existing, updated);
                 try
                 {
+                    updated = EntityUpdateMerger.MergeVessel(existing, updated);
                     updated.WorkerEnvelope = WorkerEnvelopeRules.Normalize(updated.WorkerEnvelope);
                 }
                 catch (ArgumentException ex)
@@ -1033,7 +1038,7 @@ namespace Armada.Server.Routes
                         await _dockService.PurgeAsync(dock.Id).ConfigureAwait(false);
                     else
                     {
-                        if (!String.IsNullOrEmpty(dock.WorktreePath) && Directory.Exists(dock.WorktreePath))
+                        if (ManagedPaths.CanRemoveLocalDock(dock, _settings?.DocksDirectory) && Directory.Exists(dock.WorktreePath))
                             Directory.Delete(dock.WorktreePath, true);
                         await _database.Docks.DeleteAsync(dock.Id).ConfigureAwait(false);
                     }
@@ -1049,8 +1054,8 @@ namespace Armada.Server.Routes
             string vesselDockDir = Path.Combine(docksRoot, vessel.Name);
             if (Directory.Exists(vesselDockDir))
             {
-                if (!ManagedPaths.IsStrictlyUnder(vesselDockDir, docksRoot))
-                    errors.Add("Dock dir left in place (outside the managed docks directory): " + vesselDockDir);
+                if (!ManagedPaths.CanRemoveDirectory(vesselDockDir, docksRoot, vessel.WorkingDirectory))
+                    errors.Add("Unmanaged or protected dock directory left in place: " + vesselDockDir);
                 else
                 {
                     try { Directory.Delete(vesselDockDir, true); }
@@ -1059,9 +1064,9 @@ namespace Armada.Server.Routes
             }
 
             // Delete bare repo
-            if (!String.IsNullOrEmpty(vessel.LocalPath) && Directory.Exists(vessel.LocalPath))
+            if (!LocalCheckoutBinding.IsAdminDirectory(vessel.LocalPath) && Directory.Exists(vessel.LocalPath))
             {
-                if (!ManagedPaths.IsStrictlyUnder(vessel.LocalPath, reposRoot))
+                if (!ManagedPaths.CanRemoveDirectory(vessel.LocalPath, reposRoot, vessel.WorkingDirectory))
                     errors.Add("Bare repo left in place (outside the managed repos directory): " + vessel.LocalPath);
                 else
                 {

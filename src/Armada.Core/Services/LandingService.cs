@@ -191,8 +191,16 @@ namespace Armada.Core.Services
             {
                 if (DockHostResolver.IsHarborDock(dock))
                     git = (DockHosts ?? throw new InvalidOperationException("The dock's Harbor host is unavailable; reconnect it and retry.")).ForDock(dock).Git;
-                // Fetch on the same host that owns the branch; a Harbor path never runs on the Admiral.
-                await git.FetchAsync(repoPath, token).ConfigureAwait(false);
+                // A bound checkout may not be used as the emergency dock or prepared like a bare clone.
+                if (!DockHostResolver.IsHarborDock(dock) && (LocalCheckoutBinding.IsAdminDirectory(repoPath) || LocalCheckoutBinding.IsAdminDirectory(dock?.RepositoryPath)))
+                {
+                    if (dock == null || String.IsNullOrEmpty(dock.WorktreePath))
+                        throw new InvalidOperationException("The original isolated mission dock must be restored before retrying landing.");
+                    GitService local = await LocalCheckoutBinding.ValidateAsync(git, vessel, token).ConfigureAwait(false);
+                    await LocalCheckoutBinding.FetchTipAsync(local, vessel.WorkingDirectory!, targetBranch, token).ConfigureAwait(false);
+                }
+                else
+                    await git.FetchAsync(repoPath, token).ConfigureAwait(false);
 
                 // Check if branch still exists
                 bool branchExists = await git.BranchExistsAsync(repoPath, missionBranch, token).ConfigureAwait(false);

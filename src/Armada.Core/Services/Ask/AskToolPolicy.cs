@@ -46,6 +46,8 @@ namespace Armada.Core.Services.Ask
             "usage_status",
             "search_memory",
             "evaluate_autoland",
+            "inspect_vessel_checkouts",
+            "preview_captain_selection",
             "get_cli_permission_request",
 
             // get_* readers
@@ -81,6 +83,7 @@ namespace Armada.Core.Services.Ask
             "list_backlog_planning_session_messages",
             "list_backlog_refinement_session_messages",
             "list_backlog_refinement_sessions",
+            "list_harbor_jobs",
             "list_objectives",
             "list_prompt_templates",
 

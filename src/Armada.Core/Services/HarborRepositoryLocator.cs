@@ -138,7 +138,7 @@ namespace Armada.Core.Services
 
         #region Private-Methods
 
-        private static HarborRepositoryMapping? FindMapping(HarborDockSettings settings, string vesselId, string vesselName)
+        internal static HarborRepositoryMapping? FindMapping(HarborDockSettings settings, string vesselId, string vesselName)
         {
             foreach (HarborRepositoryMapping mapping in settings.Repositories ?? new List<HarborRepositoryMapping>())
             {

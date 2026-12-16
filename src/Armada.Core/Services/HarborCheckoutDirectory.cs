@@ -121,6 +121,14 @@ namespace Armada.Core.Services
         }
 
         /// <summary>
+        /// Invalidate a successful or negative lookup after binding an existing checkout.
+        /// </summary>
+        public void Forget(string harborId, string vesselId)
+        {
+            _Entries.TryRemove(Key(harborId, vesselId), out _);
+        }
+
+        /// <summary>
         /// Start learning where a Harbor has its tenant's active vessels checked out (when it links), in the background.
         /// </summary>
         /// <param name="harborId">Harbor identifier.</param>

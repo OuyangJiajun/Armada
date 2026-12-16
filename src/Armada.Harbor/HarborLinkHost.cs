@@ -23,6 +23,9 @@ namespace Armada.Harbor
     {
         #region Public-Members
 
+        /// <summary>Optional persistent checkout editor provided by a managed Worker.</summary>
+        public Action<HarborRepositoryMapping>? SaveCheckout { get; set; }
+
         /// <summary>Optional HTTP transport for the pinned LAN gateway upgrade, shared across reconnects.</summary>
         public HttpMessageInvoker? GatewayInvoker { get; init; }
 
@@ -159,6 +162,7 @@ namespace Armada.Harbor
                 _JobRunner.ProcessLedger = ledger;
                 // Reads the live settings on every request, so repository edits apply without reconnecting.
                 _DockManager = new HarborDockManager(() => _Settings.BuildDockSettings(), _Logging, _Executor);
+                _DockManager.SaveCheckout = SaveCheckout;
                 // The Workspace's Open in Terminal opens a terminal on this desktop in a vessel's checkout.
                 _DockManager.TerminalLauncher = (string folder) => Armada.Core.Hosting.DesktopShellLauncher.OpenTerminal(folder, "This Harbor");
             }
@@ -272,6 +276,9 @@ namespace Armada.Harbor
             List<HarborCapability> capabilities = new List<HarborCapability>();
             HashSet<string> seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
+            seen.Add(HarborProtocol.CheckoutBindingCapability);
+            if (SaveCheckout != null)
+                capabilities.Add(new HarborCapability { Name = HarborProtocol.CheckoutBindingCapability, Available = true });
             foreach (string name in _Settings.Capabilities)
             {
                 if (!String.IsNullOrWhiteSpace(name) && seen.Add(name))

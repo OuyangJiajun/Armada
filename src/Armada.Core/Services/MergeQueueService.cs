@@ -695,10 +695,12 @@ namespace Armada.Core.Services
             _ActiveIntegrationBranches.TryAdd(integrationBranch, 0);
             MergeQueueFailureStepEnum step = MergeQueueFailureStepEnum.Preparation;
             string? targetCommit = null;
+            bool worktreeCreated = false;
 
             try
             {
                 await GitRunner.CreateIntegrationWorktreeAsync(host, state, integrationPath, integrationBranch, entry.TargetBranch, token).ConfigureAwait(false);
+                worktreeCreated = true;
 
                 // Record the target commit this entry integrates against, then merge the entry's branch.
                 targetCommit = await GitRunner.ResolveHeadAsync(host, integrationPath).ConfigureAwait(false);
@@ -751,7 +753,8 @@ namespace Armada.Core.Services
                 if (!await _Database.MergeEntries.TryUpdateIfUnchangedAsync(entry, entry.LastUpdateUtc, token).ConfigureAwait(false)) return false;
 
                 // Best-effort cleanup
-                await GitRunner.CleanupWorktreeAsync(host, repoPath, integrationPath, integrationBranch, token).ConfigureAwait(false);
+                if (worktreeCreated || host.LocalCheckout == null)
+                    await GitRunner.CleanupWorktreeAsync(host, repoPath, integrationPath, integrationBranch, token).ConfigureAwait(false);
                 MergeQueueFailure failure = NewFailure(entry, step, FailureKindMapper.FromMergeQueueException(step, ex),
                     "Merge queue entry " + entry.Id + ": " + ex.Message, targetCommit);
                 await ReconcileMissionStatusAsync(entry.MissionId, MissionStatusEnum.LandingFailed, failure.Reason, token, entry.TenantId, failure, ex).ConfigureAwait(false);
@@ -857,7 +860,9 @@ namespace Armada.Core.Services
             result.Outcome = MergeQueuePushOutcomeEnum.Rejected;
             result.Message = (push.StandardError ?? "").Trim();
             string trackingRef = "refs/remotes/origin/" + targetBranch;
-            HostCommandResult fetch = await GitRunner.RunGitCaptureAsync(host, host.RepoPath, token, "fetch", "origin", "+refs/heads/" + targetBranch + ":" + trackingRef).ConfigureAwait(false);
+            HostCommandResult fetch = host.LocalCheckout != null
+                ? await GitRunner.RunGitCaptureAsync(host, host.RepoPath, token, "fetch", "--no-tags", "--no-prune", "--no-write-fetch-head", "--no-recurse-submodules", "--refmap=", "origin", "+refs/heads/" + targetBranch + ":" + trackingRef).ConfigureAwait(false)
+                : await GitRunner.RunGitCaptureAsync(host, host.RepoPath, token, "fetch", "origin", "+refs/heads/" + targetBranch + ":" + trackingRef).ConfigureAwait(false);
             if (fetch.ExitCode != 0) return result;
             HostCommandResult contained = await GitRunner.RunGitCaptureAsync(host, host.RepoPath, token, "merge-base", "--is-ancestor", trackingRef, verifiedCommit).ConfigureAwait(false);
             if (contained.ExitCode == 1) result.Outcome = MergeQueuePushOutcomeEnum.NonFastForward;

@@ -85,6 +85,9 @@ namespace Armada.Core.Services
             string dockDirName = (!String.IsNullOrEmpty(missionId) ? missionId : captain.Name) + "_" + dock.Id;
             string worktreePath = Path.Combine(_Settings.DocksDirectory, vessel.Name, dockDirName);
             string normalizedRepoPath = Path.GetFullPath(repoPath);
+            bool boundCheckout = LocalCheckoutBinding.IsConfigured(vessel);
+            bool useBareClone = false;
+            bool checkoutDockCreated = false;
             SemaphoreSlim repoLock = _RepoProvisionLocks.GetOrAdd(normalizedRepoPath, _ => new SemaphoreSlim(1, 1));
             bool repoLockAcquired = false;
             BlackBoxStepEnum step = BlackBoxStepEnum.DockProvision;
@@ -98,10 +101,16 @@ namespace Armada.Core.Services
                 repoLockAcquired = true;
                 timings.LockWaitMs = phase.ElapsedMilliseconds; phase.Restart();
 
+                if (MissionCaptainRouter.UsesSharedLocalAndWorkingDirectory(vessel))
+                    throw new InvalidOperationException("LocalPath and WorkingDirectory cannot name the same directory.");
+                if (!boundCheckout && LocalCheckoutBinding.IsAdminDirectory(normalizedRepoPath))
+                    throw new InvalidOperationException("A .git directory cannot be used as a bare clone. Reconnect the matching working checkout.");
+                useBareClone = !boundCheckout;
+
                 // A burst of missions on one repository needs the clone checked, fetched and pruned once, not once per
                 // mission: this work runs under the repository lock and was about half of each provisioning.
                 string preparationKey = normalizedRepoPath + "\n" + vessel.DefaultBranch + "\n" + vessel.RepoUrl;
-                if (!RecentlyPrepared(preparationKey))
+                if (useBareClone && !RecentlyPrepared(preparationKey))
                 {
                     // Ensure bare clone exists. If the directory exists but isn't a valid repo
                     // (e.g. leftover from a failed clone/seed), remove it and re-clone.
@@ -162,12 +171,12 @@ namespace Armada.Core.Services
                     timings.PruneMs = phase.ElapsedMilliseconds; phase.Restart();
                     _RecentPreparations[preparationKey] = DateTime.UtcNow;
                 }
-                else timings.PreparationReused = true;
+                else timings.PreparationReused = useBareClone;
 
                 // Clean up stale worktree directories under this vessel's dock directory.
                 // Only removes directories that are NOT associated with any active dock record.
                 string vesselDockDir = Path.Combine(_Settings.DocksDirectory, vessel.Name);
-                if (Directory.Exists(vesselDockDir))
+                if (useBareClone && Directory.Exists(vesselDockDir))
                 {
                     // Query active docks for this vessel to avoid deleting in-use worktrees
                     List<Dock> vesselDocks = await _Database.Docks.EnumerateByVesselAsync(vessel.Id, token).ConfigureAwait(false);
@@ -228,7 +237,7 @@ namespace Armada.Core.Services
                 }
 
                 // Clean up stale worktree directory if it exists from a previous run
-                if (Directory.Exists(worktreePath))
+                if (useBareClone && Directory.Exists(worktreePath))
                 {
                     bool isRegistered = await _Git.IsWorktreeRegisteredAsync(repoPath, worktreePath, token).ConfigureAwait(false);
                     if (isRegistered)
@@ -255,11 +264,26 @@ namespace Armada.Core.Services
                 // instead of recreating it so downstream pipeline stages and retries preserve work.
                 step = BlackBoxStepEnum.WorktreeCreate;
                 timings.CleanupMs = phase.ElapsedMilliseconds; phase.Restart();
-                await _Git.CreateWorktreeAsync(repoPath, worktreePath, branchName, String.IsNullOrWhiteSpace(baseBranch) ? vessel.DefaultBranch : baseBranch!, token).ConfigureAwait(false);
+                string? expectedCommit = null;
+                if (boundCheckout)
+                {
+                    List<Dock> previous = await _Database.Docks.EnumerateByVesselAsync(vessel.Id, token).ConfigureAwait(false);
+                    bool resume = previous.Any(d => d.BranchName == branchName);
+                    worktreePath = Path.GetFullPath(worktreePath);
+                    expectedCommit = await LocalCheckoutBinding.AddWorktreeAsync(_Git, vessel, _Settings.DocksDirectory, worktreePath,
+                        branchName, baseBranch, resume, token).ConfigureAwait(false);
+                    checkoutDockCreated = true;
+                    dock.RepositoryPath = normalizedRepoPath;
+                    dock.CheckoutPath = vessel.WorkingDirectory;
+                }
+                else
+                    await _Git.CreateWorktreeAsync(repoPath, worktreePath, branchName, String.IsNullOrWhiteSpace(baseBranch) ? vessel.DefaultBranch : baseBranch!, token).ConfigureAwait(false);
                 timings.WorktreeMs = phase.ElapsedMilliseconds; phase.Restart();
 
                 step = BlackBoxStepEnum.StartCommitRecord;
                 string? headCommit = await _Git.GetHeadCommitHashAsync(worktreePath, token).ConfigureAwait(false);
+                if (boundCheckout && (headCommit != expectedCommit || await _Git.GetCurrentBranchAsync(worktreePath, token).ConfigureAwait(false) != branchName))
+                    throw new InvalidOperationException("The new checkout dock is not on the expected mission branch and commit.");
                 if (String.IsNullOrEmpty(headCommit))
                 {
                     throw new InvalidOperationException("Provisioned worktree " + worktreePath +
@@ -308,7 +332,13 @@ namespace Armada.Core.Services
                 }
 
                 // Clean up partial state -- remove worktree directory if it was partially created
-                if (Directory.Exists(worktreePath))
+                if (checkoutDockCreated)
+                {
+                    // Remove only a worktree we successfully created. Preserve the branch even on a failed DB write.
+                    try { await _Git.RemoveWorktreeAsync(worktreePath, CancellationToken.None).ConfigureAwait(false); }
+                    catch (Exception cleanupEx) { _Logging.Warn(_Header + "could not remove failed dock " + worktreePath + ": " + cleanupEx.Message); }
+                }
+                else if (useBareClone && Directory.Exists(worktreePath))
                 {
                     await ForceRemoveDirectoryAsync(worktreePath, CancellationToken.None).ConfigureAwait(false);
                 }
@@ -345,7 +375,9 @@ namespace Armada.Core.Services
             Armada.Core.Harbor.HarborDockResult? result;
             try
             {
-                result = await client.ProvisionAsync(harborId, vessel, branchName, missionId + "_" + dock.Id, token, baseBranch).ConfigureAwait(false);
+                List<Dock> previous = await _Database.Docks.EnumerateByVesselAsync(vessel.Id, token).ConfigureAwait(false);
+                bool resume = previous.Any(d => d.BranchName == branchName);
+                result = await client.ProvisionAsync(harborId, vessel, branchName, missionId + "_" + dock.Id, token, baseBranch, resume).ConfigureAwait(false);
             }
             catch (InvalidOperationException ex)
             {
@@ -428,13 +460,14 @@ namespace Armada.Core.Services
             {
                 await RemoveHarborDockAsync(dock, token).ConfigureAwait(false);
             }
-            else if (!String.IsNullOrEmpty(dock.WorktreePath))
+            else if (!String.IsNullOrEmpty(dock.WorktreePath) && ManagedPaths.CanRemoveLocalDock(dock, _Settings.DocksDirectory))
             {
                 try
                 {
                     Vessel? vessel = await _Database.Vessels.ReadAsync(dock.VesselId, token).ConfigureAwait(false);
-                    bool isRegistered = !String.IsNullOrEmpty(vessel?.LocalPath) &&
-                        await _Git.IsWorktreeRegisteredAsync(vessel.LocalPath, dock.WorktreePath, token).ConfigureAwait(false);
+                    string? owner = dock.RepositoryPath ?? vessel?.LocalPath;
+                    bool isRegistered = !String.IsNullOrEmpty(owner) &&
+                        await _Git.IsWorktreeRegisteredAsync(owner, dock.WorktreePath, token).ConfigureAwait(false);
 
                     if (isRegistered)
                     {
@@ -568,14 +601,29 @@ namespace Armada.Core.Services
                     return result;
                 }
 
-                // The vanished directory is usually still registered as a worktree; clear that before adding it again.
-                try { await git.PruneWorktreesAsync(repository, token).ConfigureAwait(false); }
-                catch (Exception pruneEx) when (pruneEx is not OperationCanceledException)
+                if (!harborDock && LocalCheckoutBinding.IsAdminDirectory(repository))
                 {
-                    _Logging.Debug(_Header + "could not prune worktrees in " + repository + " before restoring dock " + dock.Id + ": " + pruneEx.Message);
+                    if (vessel == null || !LocalCheckoutBinding.IsConfigured(vessel) || !LocalCheckoutBinding.SamePath(repository, vessel.LocalPath!))
+                        throw new InvalidOperationException("Restore the original Admiral checkout binding before restoring this dock.");
+                    GitService local = await LocalCheckoutBinding.ValidateAsync(git, vessel, token).ConfigureAwait(false);
+                    LocalCheckoutBinding.RequireNewDockPath(vessel.WorkingDirectory!, _Settings.DocksDirectory, dock.WorktreePath);
+                    // A vanished dock can leave its own registration behind. Do not prune the developer's other worktrees.
+                    if (await local.IsWorktreeRegisteredAsync(repository, dock.WorktreePath, token).ConfigureAwait(false))
+                        await local.Processes.RunGitAsync(vessel.WorkingDirectory, token, "worktree", "remove", "--force", dock.WorktreePath).ConfigureAwait(false);
+                    await LocalCheckoutBinding.AddWorktreeAsync(git, vessel, _Settings.DocksDirectory, dock.WorktreePath,
+                        dock.BranchName, null, true, token).ConfigureAwait(false);
                 }
+                else
+                {
+                    // The vanished directory is usually still registered as a worktree; clear that before adding it again.
+                    try { await git.PruneWorktreesAsync(repository, token).ConfigureAwait(false); }
+                    catch (Exception pruneEx) when (pruneEx is not OperationCanceledException)
+                    {
+                        _Logging.Debug(_Header + "could not prune worktrees in " + repository + " before restoring dock " + dock.Id + ": " + pruneEx.Message);
+                    }
 
-                await git.CreateWorktreeAsync(repository, dock.WorktreePath, dock.BranchName, baseBranch, token).ConfigureAwait(false);
+                    await git.CreateWorktreeAsync(repository, dock.WorktreePath, dock.BranchName, baseBranch, token).ConfigureAwait(false);
+                }
                 result.HeadCommit = await git.GetHeadCommitHashAsync(dock.WorktreePath, token).ConfigureAwait(false);
                 result.Restored = true;
             }
@@ -804,7 +852,7 @@ namespace Armada.Core.Services
             {
                 await RemoveHarborDockAsync(dock, token).ConfigureAwait(false);
             }
-            else if (!String.IsNullOrEmpty(dock.WorktreePath))
+            else if (!String.IsNullOrEmpty(dock.WorktreePath) && ManagedPaths.CanRemoveLocalDock(dock, _Settings.DocksDirectory))
             {
                 try
                 {

@@ -129,6 +129,8 @@ import type {
   ReleaseUpsertRequest,
   HistoricalTimelineEntry,
   HistoricalTimelineQuery,
+  VesselCheckoutHost,
+  VesselCheckoutReport,
   VesselReadinessResult,
   VesselCommitActivity,
   VesselCommitActivityQuery,
@@ -929,6 +931,10 @@ export const deleteFleetsBatch = (ids: string[]) =>
 export const listVessels = (params?: { pageNumber?: number; pageSize?: number; filters?: Record<string, string> }) =>
   get<EnumerationResult<Vessel>>(`/api/v1/vessels${buildQuery(params)}`);
 export const getVessel = (id: string) => get<Vessel>(`/api/v1/vessels/${id}`);
+export const inspectVesselCheckouts = (id: string, checkRemote = false, signal?: AbortSignal) =>
+  post<VesselCheckoutReport>(`/api/v1/vessels/${encodeURIComponent(id)}/checkouts/inspect`, { checkRemote }, { timeout: 60000, signal });
+export const bindVesselCheckout = (id: string, harborId: string | null, path: string) =>
+  put<VesselCheckoutHost>(`/api/v1/vessels/${encodeURIComponent(id)}/checkouts`, { harborId, path });
 export const createVessel = (data: Partial<Vessel>) => post<Vessel>('/api/v1/vessels', data);
 export const updateVessel = (id: string, data: Partial<Vessel>) => put<Vessel>(`/api/v1/vessels/${id}`, data);
 export const updateVesselContext = (id: string, data: Pick<Vessel, 'projectContext' | 'styleGuide' | 'modelContext'>) =>

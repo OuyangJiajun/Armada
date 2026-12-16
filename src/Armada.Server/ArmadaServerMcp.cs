@@ -323,7 +323,8 @@ namespace Armada.Server
                 _Components.UsageSelectionConfiguration,
                 _Server.Events.EmitEventAsync,
                 _Components.WebSocketHub,
-                _Components.RuntimeLoginAccess);
+                _Components.RuntimeLoginAccess,
+                _Components.HarborConnectionManager);
         }
 
         /// <summary>

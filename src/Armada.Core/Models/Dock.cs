@@ -64,16 +64,14 @@ namespace Armada.Core.Models
         public string? WorktreePath { get; set; } = null;
 
         /// <summary>
-        /// For a dock created on a Harbor: the repository its worktree was added from, on that Harbor's host (the
-        /// user's checkout, or the Harbor's own bare clone). Mission branches live in this repository. Null for a dock
-        /// on the Admiral's host, whose repository is the vessel's LocalPath.
+        /// Repository that owns the dock's branch on its host. A bound Admiral checkout records its .git directory.
+        /// An Admiral-managed bare clone uses the vessel's LocalPath and leaves this field empty.
         /// </summary>
         public string? RepositoryPath { get; set; } = null;
 
         /// <summary>
-        /// For a dock created on a Harbor from the user's checkout: that checkout's working directory on the Harbor
-        /// host. LocalMerge and MergeAndPush merge into it, and PullRequest landing pushes from it. Null when the dock
-        /// came from the Harbor's own clone or is on the Admiral's host.
+        /// Primary developer checkout on the dock's host, when bound. Work is prepared and published in separate
+        /// worktrees. Empty when the dock came from a managed bare clone.
         /// </summary>
         public string? CheckoutPath { get; set; } = null;
 

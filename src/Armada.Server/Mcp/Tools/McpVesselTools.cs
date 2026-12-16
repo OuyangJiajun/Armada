@@ -198,6 +198,8 @@ namespace Armada.Server.Mcp.Tools
                         vessel.ProjectContext = request.ProjectContext;
                     if (request.StyleGuide != null)
                         vessel.StyleGuide = request.StyleGuide;
+                    if (LocalCheckoutBinding.IsAdminDirectory(vessel.LocalPath) && request.WorkingDirectory != null && request.WorkingDirectory != vessel.WorkingDirectory)
+                        return (object)McpToolError.InvalidArgument("Use checkout binding to change the vessel's primary checkout.");
                     if (request.WorkingDirectory != null)
                         vessel.WorkingDirectory = request.WorkingDirectory;
                     if (request.GitHubTokenOverride != null)
@@ -447,7 +449,7 @@ namespace Armada.Server.Mcp.Tools
                     }
                     else
                     {
-                        if (!String.IsNullOrEmpty(dock.WorktreePath) && Directory.Exists(dock.WorktreePath))
+                        if (ManagedPaths.CanRemoveLocalDock(dock, settings?.DocksDirectory) && Directory.Exists(dock.WorktreePath))
                             Directory.Delete(dock.WorktreePath, true);
                         await database.Docks.DeleteAsync(dock.Id).ConfigureAwait(false);
                     }
@@ -462,8 +464,8 @@ namespace Armada.Server.Mcp.Tools
             string vesselDockDir = Path.Combine(docksRoot, vessel.Name);
             if (Directory.Exists(vesselDockDir))
             {
-                if (!ManagedPaths.IsStrictlyUnder(vesselDockDir, docksRoot))
-                    errors.Add("Dock directory left in place (outside the managed docks directory): " + vesselDockDir);
+                if (!ManagedPaths.CanRemoveDirectory(vesselDockDir, docksRoot, vessel.WorkingDirectory))
+                    errors.Add("Unmanaged or protected dock directory left in place: " + vesselDockDir);
                 else
                 {
                     try { Directory.Delete(vesselDockDir, true); }
@@ -471,9 +473,9 @@ namespace Armada.Server.Mcp.Tools
                 }
             }
 
-            if (!String.IsNullOrEmpty(vessel.LocalPath) && Directory.Exists(vessel.LocalPath))
+            if (!LocalCheckoutBinding.IsAdminDirectory(vessel.LocalPath) && Directory.Exists(vessel.LocalPath))
             {
-                if (!ManagedPaths.IsStrictlyUnder(vessel.LocalPath, reposRoot))
+                if (!ManagedPaths.CanRemoveDirectory(vessel.LocalPath, reposRoot, vessel.WorkingDirectory))
                 {
                     errors.Add("Bare repo left in place (outside the managed repos directory): " + vessel.LocalPath);
                 }

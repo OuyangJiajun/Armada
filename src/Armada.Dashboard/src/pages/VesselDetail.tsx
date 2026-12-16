@@ -1,4 +1,5 @@
 import VesselConcurrencyCard from '../components/vessels/VesselConcurrencyCard';
+import VesselCheckoutsCard from '../components/vessels/VesselCheckoutsCard';
 import { useEffect, useState, useCallback, useMemo, useRef } from 'react';
 import { useParams, useNavigate, Link, useSearchParams } from 'react-router-dom';
 import { getVessel, listFleets, listMissionSummaries, listPipelines, createVessel, deleteVessel, getVesselReadiness, getVesselLandingPreview } from '../api/client';
@@ -68,7 +69,7 @@ export default function VesselDetail() {
     return m;
   }, [fleets]);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (background = false) => {
     if (!id) return;
     const generation = ++requestGenerationRef.current;
     const routeId = id;
@@ -82,7 +83,7 @@ export default function VesselDetail() {
       setLoadingLandingPreview(false);
       setError('');
     }
-    setLoading(true);
+    if (!background || isNewRoute) setLoading(true);
     try {
       let found: Vessel | null = null;
       try {
@@ -282,6 +283,8 @@ export default function VesselDetail() {
       {deletion.dialog}
       <ConfirmDialog open={confirm.open} title={confirm.title} message={confirm.message}
         onConfirm={confirm.onConfirm} onCancel={() => setConfirm(c => ({ ...c, open: false }))} />
+
+      <VesselCheckoutsCard key={vessel.id} vesselId={vessel.id} onBound={() => void load(true)} />
 
       <ReadinessPanel
         title={t('Readiness')}

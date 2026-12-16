@@ -55,6 +55,18 @@ namespace Armada.Core.Harbor
         /// </summary>
         public string? WorktreePath { get; set; } = null;
 
+        /// <summary>Existing primary checkout to associate with this vessel for a Bind request.</summary>
+        public string? CheckoutPath { get; set; }
+
+        /// <summary>Fail if an explicitly bound project cannot use an existing checkout on this host.</summary>
+        public bool RequireFreshOrigin { get; set; }
+
+        /// <summary>Original project branch when a child mission starts from its parent's branch.</summary>
+        public string? VesselDefaultBranch { get; set; }
+
+        /// <summary>A previous dock owns the mission branch and work on it must be preserved.</summary>
+        public bool Resume { get; set; }
+
         /// <summary>
         /// The repository the worktree belongs to, on the Harbor host (Reclaim), so its worktree list can be pruned.
         /// </summary>

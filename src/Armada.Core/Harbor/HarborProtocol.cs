@@ -33,6 +33,9 @@ namespace Armada.Core.Harbor
         /// </summary>
         public static readonly string CheckoutCapability = "harbor-checkouts";
 
+        /// <summary>Worker can persist a verified checkout and require an up-to-date base for new missions.</summary>
+        public const string CheckoutBindingCapability = "checkout-binding-v1";
+
         /// <summary>Harbor enforces inference endpoint generation and tool restrictions.</summary>
         public const string InferencePolicyCapability = "api-inference-policy-v1";
 

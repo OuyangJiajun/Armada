@@ -271,7 +271,7 @@ namespace Armada.Harbor
             ReposDirectory = other.ReposDirectory;
             Repositories = new List<HarborRepositoryMapping>();
             foreach (HarborRepositoryMapping mapping in other.Repositories ?? new List<HarborRepositoryMapping>())
-                if (mapping != null) Repositories.Add(new HarborRepositoryMapping(mapping.Vessel, mapping.Path));
+                if (mapping != null) Repositories.Add(new HarborRepositoryMapping(mapping.Vessel, mapping.Path) { RequireFreshOrigin = mapping.RequireFreshOrigin });
             RepositoryRoots = new List<string>(other.RepositoryRoots ?? new List<string>());
         }
 
@@ -285,7 +285,7 @@ namespace Armada.Harbor
             settings.DocksDirectory = string.IsNullOrWhiteSpace(DocksDirectory) ? DefaultDocksDirectory() : DocksDirectory.Trim();
             settings.ReposDirectory = string.IsNullOrWhiteSpace(ReposDirectory) ? DefaultReposDirectory() : ReposDirectory.Trim();
             foreach (HarborRepositoryMapping mapping in Repositories ?? new List<HarborRepositoryMapping>())
-                if (mapping != null) settings.Repositories.Add(new HarborRepositoryMapping((mapping.Vessel ?? string.Empty).Trim(), (mapping.Path ?? string.Empty).Trim()));
+                if (mapping != null) settings.Repositories.Add(new HarborRepositoryMapping((mapping.Vessel ?? string.Empty).Trim(), (mapping.Path ?? string.Empty).Trim()) { RequireFreshOrigin = mapping.RequireFreshOrigin });
             foreach (string root in RepositoryRoots ?? new List<string>())
                 if (!string.IsNullOrWhiteSpace(root)) settings.RepositoryRoots.Add(root.Trim());
             return settings;

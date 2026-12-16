@@ -332,6 +332,8 @@ namespace Armada.Server.WebSocket
                     }
                     if (String.IsNullOrEmpty(newVessel.RepoUrl))
                         return WebSocketCommandError.Create("create_vessel", WebSocketCommandErrorCodeEnum.InvalidArgument, "repoUrl is required when creating a vessel");
+                    if (LocalCheckoutBinding.IsAdminDirectory(newVessel.LocalPath))
+                        return WebSocketCommandError.Create("create_vessel", WebSocketCommandErrorCodeEnum.InvalidArgument, "Create the vessel first, then use checkout binding to connect an existing checkout.");
                     newVessel.NormalizeGitHubTokenOverride();
                     try
                     {
@@ -361,9 +363,10 @@ namespace Armada.Server.WebSocket
                         Vessel? updVesselBody = JsonSerializer.Deserialize<WebSocketDataCommand<Vessel>>(rawBody, _JsonOptions)?.Data;
                         if (updVesselBody == null)
                             return WebSocketCommandError.Create("update_vessel", WebSocketCommandErrorCodeEnum.InvalidArgument, "data is required");
-                        Vessel updVessel = EntityUpdateMerger.MergeVessel(existVessel, updVesselBody);
+                        Vessel updVessel;
                         try
                         {
+                            updVessel = EntityUpdateMerger.MergeVessel(existVessel, updVesselBody);
                             updVessel.WorkerEnvelope = WorkerEnvelopeRules.Normalize(updVessel.WorkerEnvelope);
                         }
                         catch (ArgumentException envelopeEx)
@@ -424,7 +427,7 @@ namespace Armada.Server.WebSocket
                         List<Dock> delVesselDocks = await _Database.Docks.EnumerateByVesselAsync(delVesselId).ConfigureAwait(false);
                         foreach (Dock dvd in delVesselDocks)
                         {
-                            if (!String.IsNullOrEmpty(dvd.WorktreePath) && System.IO.Directory.Exists(dvd.WorktreePath))
+                            if (ManagedPaths.CanRemoveLocalDock(dvd, _Settings?.DocksDirectory) && System.IO.Directory.Exists(dvd.WorktreePath))
                             {
                                 try { System.IO.Directory.Delete(dvd.WorktreePath, true); }
                                 catch { }
@@ -435,8 +438,8 @@ namespace Armada.Server.WebSocket
                     catch { }
 
                     // Clean up bare repo
-                    if (!String.IsNullOrEmpty(delVessel.LocalPath) && System.IO.Directory.Exists(delVessel.LocalPath)
-                        && Armada.Core.Services.ManagedPaths.IsStrictlyUnder(delVessel.LocalPath, _Settings?.ReposDirectory))
+                    if (!LocalCheckoutBinding.IsAdminDirectory(delVessel.LocalPath) && System.IO.Directory.Exists(delVessel.LocalPath)
+                        && ManagedPaths.CanRemoveDirectory(delVessel.LocalPath, _Settings?.ReposDirectory, delVessel.WorkingDirectory))
                     {
                         try { System.IO.Directory.Delete(delVessel.LocalPath, true); }
                         catch { }
@@ -537,7 +540,7 @@ namespace Armada.Server.WebSocket
                                         Dock? pvDock = await _Database.Docks.ReadAsync(m.DockId).ConfigureAwait(false);
                                         if (pvDock != null)
                                         {
-                                            if (!String.IsNullOrEmpty(pvDock.WorktreePath) && System.IO.Directory.Exists(pvDock.WorktreePath))
+                                            if (ManagedPaths.CanRemoveLocalDock(pvDock, _Settings?.DocksDirectory) && System.IO.Directory.Exists(pvDock.WorktreePath))
                                             {
                                                 try { System.IO.Directory.Delete(pvDock.WorktreePath, true); }
                                                 catch { }
@@ -737,7 +740,7 @@ namespace Armada.Server.WebSocket
                                 Dock? pmDock = await _Database.Docks.ReadAsync(pmMission.DockId).ConfigureAwait(false);
                                 if (pmDock != null)
                                 {
-                                    if (!String.IsNullOrEmpty(pmDock.WorktreePath) && System.IO.Directory.Exists(pmDock.WorktreePath))
+                                    if (ManagedPaths.CanRemoveLocalDock(pmDock, _Settings?.DocksDirectory) && System.IO.Directory.Exists(pmDock.WorktreePath))
                                     {
                                         try { System.IO.Directory.Delete(pmDock.WorktreePath, true); }
                                         catch { }

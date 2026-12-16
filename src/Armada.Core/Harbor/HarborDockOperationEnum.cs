@@ -27,6 +27,10 @@ namespace Armada.Core.Harbor
         /// Remove the dock's worktree (git worktree remove, then prune) and its directory.
         /// </summary>
         [EnumMember(Value = "Reclaim")]
-        Reclaim
+        Reclaim,
+
+        /// <summary>Validate and persist an existing checkout on an opted-in Worker.</summary>
+        [EnumMember(Value = "Bind")]
+        Bind
     }
 }

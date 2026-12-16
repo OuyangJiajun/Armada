@@ -96,6 +96,7 @@ namespace Armada.Server.Mcp
         /// <param name="webSocketHub">Optional WebSocket hub used for live MCP voyage updates.</param>
         /// <param name="runtimeLogins">Optional runtime login access; without it the runtime login tools answer Unavailable
         /// and enumerate entityType runtime_logins answers Unavailable.</param>
+        /// <param name="checkoutConnections">Optional live Harbor links for read-only checkout checks.</param>
         public static void RegisterAll(
             RegisterToolDelegate register,
             DatabaseDriver database,
@@ -145,7 +146,8 @@ namespace Armada.Server.Mcp
             UsageSelectionConfigurationService? usageSelectionConfiguration = null,
             Func<string, string, string?, string?, string?, string?, string?, string?, Task>? emitEvent = null,
             Armada.Server.WebSocket.ArmadaWebSocketHub? webSocketHub = null,
-            RuntimeLoginAccessService? runtimeLogins = null)
+            RuntimeLoginAccessService? runtimeLogins = null,
+            HarborConnectionManager? checkoutConnections = null)
         {
             if (register == null) throw new ArgumentNullException(nameof(register));
             register = MapToolExceptions(MarkExperimental(register));
@@ -153,6 +155,7 @@ namespace Armada.Server.Mcp
             McpEnumerateTools.Register(register, database, mergeQueue, logging != null ? new InboxService(database, logging, settings) : null, cliPermissionService, blackBox, missionService == null || settings == null ? null : new CaptainSelectionAccessService(database, missionService, settings), runtimeLogins);
             McpFleetTools.Register(register, database);
             McpVesselTools.Register(register, database, dockService, vesselService, settings, admiral, blackBoxCapture, blackBoxHooks);
+            McpVesselCheckoutTools.Register(register, checkoutConnections == null ? null : new VesselCheckoutService(database, checkoutConnections));
             if (vesselImportService != null) McpVesselImportTools.Register(register, vesselImportService, fleetCategorizationService);
             McpVoyageTools.Register(register, database, admiral, settings, logging, webSocketHub, missionService);
             McpConcurrencyTools.Register(register, database);
@@ -254,6 +257,7 @@ namespace Armada.Server.Mcp
             RegisterCatalogGroup("Armada MCP / Enumeration", register => McpEnumerateTools.Register(register, database, mergeQueue, logging != null ? new InboxService(database, logging, settings) : null, cliPermissionService));
             RegisterCatalogGroup("Armada MCP / Fleets", register => McpFleetTools.Register(register, database));
             RegisterCatalogGroup("Armada MCP / Vessels", register => McpVesselTools.Register(register, database, dockService, vesselService, settings, admiral));
+            RegisterCatalogGroup("Armada MCP / Vessel checkouts", register => McpVesselCheckoutTools.Register(register, null));
             if (vesselImportService != null) RegisterCatalogGroup("Armada MCP / Vessel Import", register => McpVesselImportTools.Register(register, vesselImportService, fleetCategorizationService));
             RegisterCatalogGroup("Armada MCP / Voyages", register => McpVoyageTools.Register(register, database, admiral, settings, logging, webSocketHub));
             RegisterCatalogGroup("Armada MCP / Concurrency", register => McpConcurrencyTools.Register(register, database));

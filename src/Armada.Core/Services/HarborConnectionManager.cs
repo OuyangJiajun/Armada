@@ -543,6 +543,9 @@ namespace Armada.Core.Services
             if (request == null) throw new ArgumentNullException(nameof(request));
             if (String.IsNullOrWhiteSpace(request.RequestId)) throw new ArgumentException("Dock request is missing a request id.");
             HarborConnection connection = RequireDockHost(harborId);
+            if ((request.Operation == HarborDockOperationEnum.Bind || request.RequireFreshOrigin)
+                && !connection.Capabilities.Exists(c => c.Available && c.Name == HarborProtocol.CheckoutBindingCapability))
+                throw new InvalidOperationException("Update the Worker to use verified checkout bindings.");
             return await SendAndWaitAsync(harborId, connection, request, request.RequestId, _PendingDock, timeoutMs, token).ConfigureAwait(false);
         }
 

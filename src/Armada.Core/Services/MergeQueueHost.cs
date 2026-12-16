@@ -1,6 +1,7 @@
 namespace Armada.Core.Services
 {
     using System;
+    using Armada.Core.Models;
 
     /// <summary>
     /// Where a merge queue entry is processed: the Admiral's own clone of the vessel, or, for a mission whose dock was on
@@ -40,6 +41,9 @@ namespace Armada.Core.Services
         /// Whether the host runs Windows (test commands go through cmd.exe there).
         /// </summary>
         public bool IsWindows { get; }
+
+        /// <summary>Explicit Admiral checkout binding, when this host is using a developer's repository.</summary>
+        internal Vessel? LocalCheckout { get; init; }
 
         #endregion
 

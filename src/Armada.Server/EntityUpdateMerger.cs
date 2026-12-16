@@ -59,6 +59,19 @@ namespace Armada.Server
             if (existing == null) throw new ArgumentNullException(nameof(existing));
             if (incoming == null) throw new ArgumentNullException(nameof(incoming));
 
+            // Checkout binding validates the host, repository and caller separately. A general replacement may
+            // round-trip the binding or omit it, but cannot create, replace or silently clear it.
+            if (LocalCheckoutBinding.IsAdminDirectory(existing.LocalPath))
+            {
+                if ((incoming.LocalPath != null && incoming.LocalPath != existing.LocalPath)
+                    || (incoming.WorkingDirectory != null && incoming.WorkingDirectory != existing.WorkingDirectory))
+                    throw new ArgumentException("Use checkout binding to change the vessel's primary checkout.");
+                incoming.WorkingDirectory = existing.WorkingDirectory;
+                incoming.LocalPath = existing.LocalPath;
+            }
+            else if (LocalCheckoutBinding.IsAdminDirectory(incoming.LocalPath))
+                throw new ArgumentException("Use checkout binding to connect an existing checkout.");
+
             incoming.Id = existing.Id;
             incoming.TenantId = existing.TenantId;
             incoming.UserId = existing.UserId;

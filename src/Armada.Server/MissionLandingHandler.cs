@@ -213,6 +213,8 @@ namespace Armada.Server
             IGitService git = GitFor(dock);
             string? sourceRepoPath = harborDock ? dock.RepositoryPath : vessel?.LocalPath;
             string? targetWorkDir = harborDock ? dock.CheckoutPath : vessel?.WorkingDirectory;
+            bool protectedCheckout = !String.IsNullOrEmpty(dock.CheckoutPath) || (!harborDock && LocalCheckoutBinding.IsAdminDirectory(sourceRepoPath));
+            if (protectedCheckout) cleanupPolicy = BranchCleanupPolicyEnum.None;
 
             // Acquire the landing lock of the target: vessels sharing one clone and branch publish to the same ref, so a
             // per-vessel lock let the second of two concurrent landings be rejected as non-fast-forward (R17-3.6).
@@ -244,11 +246,18 @@ namespace Armada.Server
                     return;
                 landingVersion = owner.LastUpdateUtc;
                 bool synchronizationFailed = false;
+                if (protectedCheckout && resolvedLandingMode == LandingModeEnum.LocalMerge)
+                {
+                    synchronizationFailed = true;
+                    landingAttempted = true;
+                    landingFailureReason = "LocalMerge would modify the bound primary checkout. Use manual landing or an explicitly configured remote landing mode.";
+                    landingStep = BlackBoxStepEnum.LocalMerge;
+                }
 
                 // Every landing step below runs git in the dock. A dock whose directory vanished is recreated from its
                 // branch on its own host; one that cannot be recreated fails as Infra naming the path and branch, instead
                 // of a process-start error being reported as a merge conflict.
-                if (!landingModeIsNone)
+                if (!landingModeIsNone && !synchronizationFailed)
                 {
                     string? dockProblem = await EnsureLandingDockAsync(mission, dock, landingFacts).ConfigureAwait(false);
                     if (dockProblem != null)
@@ -269,6 +278,8 @@ namespace Armada.Server
                 {
                     try
                     {
+                        if (protectedCheckout && !harborDock)
+                            await LocalCheckoutBinding.ValidateDockAsync(git, vessel, dock, _Settings.DocksDirectory).ConfigureAwait(false);
                         synchronizeTarget = await git.BranchExistsAsync(dock.WorktreePath, dock.BranchName).ConfigureAwait(false);
                     }
                     catch (Exception ex)
@@ -286,7 +297,7 @@ namespace Armada.Server
                 {
                     try
                     {
-                        LandingTargetSynchronizationResult synchronized = await LandingTargetSynchronization.SynchronizeAsync(git, dock.WorktreePath, vessel.DefaultBranch, effectivePush ? null : targetWorkDir, syncFacts).ConfigureAwait(false);
+                        LandingTargetSynchronizationResult synchronized = await LandingTargetSynchronization.SynchronizeAsync(git, dock.WorktreePath, vessel.DefaultBranch, effectivePush || protectedCheckout ? null : targetWorkDir, syncFacts).ConfigureAwait(false);
                         mission.CommitHash = await git.GetHeadCommitHashAsync(dock.WorktreePath).ConfigureAwait(false);
                         if (effectivePush && !String.IsNullOrEmpty(targetWorkDir))
                             await git.ValidatePublishedAncestryAsync(dock.WorktreePath!, targetWorkDir, vessel.DefaultBranch, mission.CommitHash!).ConfigureAwait(false);
@@ -458,7 +469,7 @@ namespace Armada.Server
                                 // Poll for merge completion, then transition to Complete
                                 if (vessel != null && !String.IsNullOrEmpty(targetWorkDir) && !String.IsNullOrEmpty(sourceRepoPath) && !String.IsNullOrEmpty(dock.BranchName))
                                 {
-                                    _ = PollAndPullAfterMergeAsync(git, targetWorkDir, sourceRepoPath, dock.BranchName, prUrl, mission.Id, cleanupPolicy);
+                                    _ = PollAndPullAfterMergeAsync(git, targetWorkDir, sourceRepoPath, dock.BranchName, prUrl, mission.Id, cleanupPolicy, protectedCheckout);
                                 }
                             }
                             catch (Exception mergeEx)
@@ -545,7 +556,7 @@ namespace Armada.Server
                             // Publish from the isolated mission dock. The developer checkout may be dirty or on another branch.
                             await git.PushVerifiedCommitAsync(dock.WorktreePath!, mission.CommitHash!, vessel.DefaultBranch).ConfigureAwait(false);
                             landingSucceeded = true;
-                            if (!String.IsNullOrEmpty(targetWorkDir))
+                            if (!protectedCheckout && !String.IsNullOrEmpty(targetWorkDir))
                                 await SyncCheckoutAfterPrMergeAsync(git, targetWorkDir, vessel.DefaultBranch, mission).ConfigureAwait(false);
                         }
                         else
@@ -808,7 +819,7 @@ namespace Armada.Server
                 vessel = await _Database.Vessels.ReadAsync(mission.VesselId).ConfigureAwait(false);
 
             string? workingDir = vessel?.WorkingDirectory ?? vessel?.LocalPath;
-            string? pullDir = vessel?.WorkingDirectory;
+            string? pullDir = LocalCheckoutBinding.IsAdminDirectory(vessel?.LocalPath) ? null : vessel?.WorkingDirectory;
             IGitService git = _Git;
 
             // A mission whose dock was on a Harbor is checked, and pulled, on that Harbor (its checkout is there).
@@ -818,8 +829,9 @@ namespace Armada.Server
                 if (DockHosts?.Harbors == null || !DockHosts.Harbors.IsConnected(missionDock.HarborId!)) return false;
                 git = DockHosts.ForDock(missionDock).Git;
                 workingDir = missionDock.CheckoutPath ?? missionDock.RepositoryPath;
-                pullDir = missionDock.CheckoutPath;
+                pullDir = null;
             }
+            else if (!String.IsNullOrEmpty(missionDock?.CheckoutPath)) pullDir = null;
 
             if (String.IsNullOrEmpty(workingDir)) return false;
 
@@ -855,14 +867,14 @@ namespace Armada.Server
         /// </summary>
         public Task PollAndPullAfterMergeAsync(string workingDirectory, string bareRepoPath, string branchName, string prUrl, string missionId, BranchCleanupPolicyEnum cleanupPolicy = BranchCleanupPolicyEnum.LocalOnly)
         {
-            return PollAndPullAfterMergeAsync(_Git, workingDirectory, bareRepoPath, branchName, prUrl, missionId, cleanupPolicy);
+            return PollAndPullAfterMergeAsync(_Git, workingDirectory, bareRepoPath, branchName, prUrl, missionId, cleanupPolicy, LocalCheckoutBinding.IsAdminDirectory(bareRepoPath));
         }
 
         #endregion
 
         #region Private-Methods
 
-        private async Task PollAndPullAfterMergeAsync(IGitService git, string workingDirectory, string bareRepoPath, string branchName, string prUrl, string missionId, BranchCleanupPolicyEnum cleanupPolicy)
+        private async Task PollAndPullAfterMergeAsync(IGitService git, string workingDirectory, string bareRepoPath, string branchName, string prUrl, string missionId, BranchCleanupPolicyEnum cleanupPolicy, bool protectedCheckout)
         {
             try
             {
@@ -876,8 +888,9 @@ namespace Armada.Server
                     bool merged = await git.IsPrMergedAsync(workingDirectory, prUrl).ConfigureAwait(false);
                     if (merged)
                     {
-                        _Logging.Debug(_Header + "PR " + prUrl + " merged, updating " + workingDirectory);
-                        await SyncCheckoutAfterPrMergeAsync(git, workingDirectory, await MissionTargetBranchAsync(missionId).ConfigureAwait(false)).ConfigureAwait(false);
+                        _Logging.Debug(_Header + "PR " + prUrl + " merged");
+                        if (!protectedCheckout)
+                            await SyncCheckoutAfterPrMergeAsync(git, workingDirectory, await MissionTargetBranchAsync(missionId).ConfigureAwait(false)).ConfigureAwait(false);
 
                         // Transition mission from PullRequestOpen to Complete
                         try
@@ -928,7 +941,7 @@ namespace Armada.Server
                         }
 
                         // Clean up the mission branch based on cleanup policy
-                        if (cleanupPolicy != BranchCleanupPolicyEnum.None)
+                        if (!protectedCheckout && cleanupPolicy != BranchCleanupPolicyEnum.None)
                         {
                             try
                             {

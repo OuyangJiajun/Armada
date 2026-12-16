@@ -160,3 +160,4 @@ await using (LanGateway gateway = (await LanGateway.StartIfConfiguredAsync(setti
 try { await Call(local, "X-Token", "test-token"); throw new Exception("Listener still active"); }
 catch (HttpRequestException) { Console.WriteLine("Loopback relay shutdown OK"); }
 await server.StopAsync(token);
+await Armada.Worker.Tests.CheckoutTests.RunAsync(home.FullName);

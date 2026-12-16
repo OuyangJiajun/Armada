@@ -47,6 +47,7 @@ await using LanGateway? ownedGateway = gateway;
 HarborLinkHost host = new(settings, new LoggingModule())
 {
     GatewayInvoker = gateway?.Invoker,
+    SaveCheckout = new WorkerCheckoutStore(settings, path).Save,
     LocalMcpUrl = gateway?.LocalMcpUrl
 };
 host.OnLinkState = state => Console.WriteLine("Harbor " + state);

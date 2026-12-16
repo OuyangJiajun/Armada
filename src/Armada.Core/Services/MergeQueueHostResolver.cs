@@ -115,13 +115,7 @@ namespace Armada.Core.Services
                 return new MergeQueueHost(dock.RepositoryPath!, integrationRoot, harborId, dockHost.Commands, windows);
             }
 
-            string? repoPath = await GetRepoPathAsync(entry, token).ConfigureAwait(false);
-            if (repoPath == null) return null;
-            if (!Directory.Exists(repoPath))
-                throw new InvalidOperationException("The Admiral has no clone of this vessel at " + repoPath
-                    + " (missions on it ran elsewhere, or none has run on this server yet), so the merge queue cannot process branch "
-                    + entry.BranchName + " here.");
-            return new MergeQueueHost(repoPath, Path.Combine(_Queue.Settings.DocksDirectory, "_merge-queue"), null, null, OperatingSystem.IsWindows());
+            return await GetLocalHostAsync(entry, token).ConfigureAwait(false);
         }
 
         /// <summary>
@@ -207,11 +201,13 @@ namespace Armada.Core.Services
             return host.Commands == null ? new GitService(_Queue.Logging) : new GitService(_Queue.Logging, host.Commands);
         }
 
-        internal async Task<string?> GetRepoPathAsync(MergeEntry entry, CancellationToken token)
+        private async Task<MergeQueueHost?> GetLocalHostAsync(MergeEntry entry, CancellationToken token)
         {
+            Vessel? vessel = null;
+            string repoPath = _Queue.Settings.ReposDirectory;
             if (!String.IsNullOrEmpty(entry.VesselId))
             {
-                Vessel? vessel = !String.IsNullOrEmpty(entry.TenantId)
+                vessel = !String.IsNullOrEmpty(entry.TenantId)
                     ? await _Queue.Database.Vessels.ReadAsync(entry.TenantId, entry.VesselId, token).ConfigureAwait(false)
                     : await _Queue.Database.Vessels.ReadAsync(entry.VesselId, token).ConfigureAwait(false);
                 if (vessel == null)
@@ -219,15 +215,24 @@ namespace Armada.Core.Services
                     _Queue.Logging.Warn(_Header + "vessel not found for vessel ID " + entry.VesselId);
                     return null;
                 }
-                if (!String.IsNullOrEmpty(vessel.LocalPath))
-                    return vessel.LocalPath;
-
-                // Fallback to default path, same as DockService
-                string defaultPath = Path.Combine(_Queue.Settings.ReposDirectory, vessel.Name + ".git");
-                _Queue.Logging.Warn(_Header + "vessel LocalPath is empty for vessel " + vessel.Name + ", falling back to default: " + defaultPath);
-                return defaultPath;
+                if (!String.IsNullOrEmpty(vessel.LocalPath)) repoPath = vessel.LocalPath;
+                else
+                {
+                    repoPath = Path.Combine(_Queue.Settings.ReposDirectory, vessel.Name + ".git");
+                    _Queue.Logging.Warn(_Header + "vessel LocalPath is empty for vessel " + vessel.Name + ", falling back to default: " + repoPath);
+                }
             }
-            return _Queue.Settings.ReposDirectory;
+            if (!Directory.Exists(repoPath))
+                throw new InvalidOperationException("The Admiral has no clone of this vessel at " + repoPath
+                    + " (missions on it ran elsewhere, or none has run on this server yet), so the merge queue cannot process branch "
+                    + entry.BranchName + " here.");
+            bool boundCheckout = LocalCheckoutBinding.IsAdminDirectory(repoPath);
+            if (boundCheckout && (vessel == null || !LocalCheckoutBinding.IsConfigured(vessel)))
+                throw new InvalidOperationException("The Admiral checkout binding is incomplete. Restore it before merging.");
+            return new MergeQueueHost(repoPath, Path.Combine(_Queue.Settings.DocksDirectory, "_merge-queue"), null, null, OperatingSystem.IsWindows())
+            {
+                LocalCheckout = boundCheckout ? vessel : null
+            };
         }
 
         #endregion

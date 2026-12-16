@@ -63,12 +63,12 @@ namespace Armada.Core.Models
         }
 
         /// <summary>
-        /// Local path to the bare repository clone.
+        /// Local bare clone path, or the .git directory of an explicitly bound Admiral checkout.
         /// </summary>
         public string? LocalPath { get; set; } = null;
 
         /// <summary>
-        /// Local working directory (the user's checkout) for local merge on completion.
+        /// Local developer checkout. Explicitly bound checkouts provide isolated worktrees and are never merge targets.
         /// </summary>
         public string? WorkingDirectory { get; set; } = null;
 

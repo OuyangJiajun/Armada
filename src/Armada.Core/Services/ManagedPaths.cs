@@ -2,6 +2,7 @@ namespace Armada.Core.Services
 {
     using System;
     using System.IO;
+    using Armada.Core.Models;
 
     /// <summary>
     /// Guards recursive deletes of host directories: Armada removes a vessel's bare repository or dock directory only
@@ -12,6 +13,44 @@ namespace Armada.Core.Services
     public static class ManagedPaths
     {
         #region Public-Methods
+
+        /// <summary>
+        /// Whether the server may remove this dock from its own file system. A path supplied by another host,
+        /// a primary checkout and Git's administrative directories are never local cleanup targets.
+        /// </summary>
+        /// <param name="dock">Dock being removed.</param>
+        /// <param name="root">Admiral docks directory.</param>
+        /// <returns>True for a separate managed local worktree.</returns>
+        public static bool CanRemoveLocalDock(Dock dock, string? root)
+        {
+            return String.IsNullOrWhiteSpace(dock.HarborId) && CanRemoveDirectory(dock.WorktreePath, root, dock.CheckoutPath);
+        }
+
+        /// <summary>
+        /// Check that a cleanup target belongs to Armada and leaves the developer's checkout and Git data intact.
+        /// </summary>
+        /// <param name="path">Cleanup target.</param>
+        /// <param name="root">Managed root directory.</param>
+        /// <param name="checkout">Primary checkout, if known.</param>
+        /// <returns>True for a separate managed directory.</returns>
+        public static bool CanRemoveDirectory(string? path, string? root, string? checkout)
+        {
+            if (!IsStrictlyUnder(path, root)) return false;
+            try
+            {
+                string target = PathCanonicalizer.Canonicalize(path!);
+                if (!PathContainment.IsInside(PathCanonicalizer.Canonicalize(root!), target)
+                    || Directory.Exists(Path.Combine(target, ".git"))
+                    || target.Split(new[] { Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar }).Contains(".git", StringComparer.OrdinalIgnoreCase)) return false;
+                if (String.IsNullOrWhiteSpace(checkout)) return true;
+                string primary = PathCanonicalizer.Canonicalize(checkout);
+                return !PathContainment.IsInside(primary, target, true) && !PathContainment.IsInside(target, primary, true);
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
 
         /// <summary>
         /// Whether <paramref name="path"/> resolves to a location strictly inside <paramref name="root"/> (not the root

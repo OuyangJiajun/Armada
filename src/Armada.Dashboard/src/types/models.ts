@@ -2556,6 +2556,29 @@ export interface VesselDeploymentMetadata {
 /** Why no checkout of a vessel is available (no working directory on the Admiral, and no connected Harbor serves it). */
 export type VesselCheckoutErrorCode = 'NoHarborConnected' | 'NoHarborCheckout';
 
+export interface VesselCheckoutHost {
+  harborId?: string | null;
+  hostName: string;
+  captainNames: string[];
+  connected: boolean;
+  source: 'Mapped' | 'Discovered' | 'Clone' | 'Unbound' | 'Offline' | 'Error';
+  path?: string | null;
+  branch?: string | null;
+  head?: string | null;
+  remoteHead?: string | null;
+  remoteChecked: boolean;
+  ready: boolean;
+  message?: string | null;
+  canBind: boolean;
+}
+
+export interface VesselCheckoutReport {
+  vesselId: string;
+  defaultBranch: string;
+  canBind: boolean;
+  hosts: VesselCheckoutHost[];
+}
+
 export interface VesselReadinessResult {
   vesselId: string;
   hasWorkingDirectory: boolean;

@@ -2481,6 +2481,48 @@ table.table-dense td { padding-left: 0.45rem; padding-right: 0.45rem; }
     background: var(--bg-hover);
 }
 
+.vessel-checkouts .readiness-info-grid {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
+    margin: 0;
+}
+
+.vessel-checkouts .readiness-info-card {
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+    min-width: 0;
+    overflow-wrap: anywhere;
+    font-size: 0.85rem;
+}
+
+.vessel-checkouts .checkout-heading,
+.vessel-checkouts .checkout-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.vessel-checkouts .checkout-heading { justify-content: space-between; font-size: 0.95rem; }
+.vessel-checkouts .checkout-actions { flex-shrink: 0; max-width: 100%; }
+.vessel-checkouts .alert { margin: 0.5rem 0; overflow-wrap: anywhere; }
+.vessel-checkouts .readiness-pill.ready { background: var(--tag-complete-bg); color: var(--tag-complete-fg); }
+.vessel-checkouts .readiness-pill.error { background: var(--tag-failed-bg); color: var(--tag-failed-fg); }
+.vessel-checkouts dl {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr);
+    gap: 0.35rem;
+    border-top: 1px solid var(--border);
+    margin: 0.35rem 0;
+    padding-top: 0.65rem;
+}
+.vessel-checkouts dt { color: var(--text-dim); }
+.vessel-checkouts dd { margin: 0; text-align: right; }
+.vessel-checkouts .checkout-path { grid-column: 1 / -1; text-align: left; margin-bottom: 0.3rem; }
+.vessel-checkouts .form-group { margin: auto 0 0; }
+.vessel-checkouts .readiness-info-card > button { margin-top: auto; align-self: flex-start; }
+.vessel-checkouts [role="status"] { margin-bottom: 0.6rem; }
+
 .readiness-info-label,
 .readiness-section-title {
     font-size: 0.76rem;

@@ -40,6 +40,9 @@ namespace Armada.Core.Harbor
         /// </summary>
         public string? CheckoutPath { get; set; } = null;
 
+        /// <summary>True when this mapping requires a verified, fresh origin before provisioning.</summary>
+        public bool RequireFreshOrigin { get; set; }
+
         /// <summary>
         /// The dock's worktree path on the Harbor host (Provision).
         /// </summary>

@@ -59,6 +59,7 @@ namespace Armada.Core.Authorization
             Add("get_runbook_execution", "Runbook", ResourceOperationEnum.Read, PermissionLevel.Authenticated);
             Add("get_runbook", "Runbook", ResourceOperationEnum.Read, PermissionLevel.Authenticated);
             Add("get_vessel", "Vessel", ResourceOperationEnum.Read, PermissionLevel.Authenticated);
+            Add("inspect_vessel_checkouts", "Vessel", ResourceOperationEnum.Read, PermissionLevel.Authenticated);
             Add("get_workflow_profile", "WorkflowProfile", ResourceOperationEnum.Read, PermissionLevel.Authenticated);
             Add("resolve_workflow_profile", "WorkflowProfile", ResourceOperationEnum.Read, PermissionLevel.Authenticated);
             Add("preview_workflow_profile", "WorkflowProfile", ResourceOperationEnum.Read, PermissionLevel.Authenticated);

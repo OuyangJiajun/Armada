@@ -109,6 +109,10 @@ namespace Armada.Server
                 { BlackBox = _Components.BlackBox?.Capture, BlackBoxHooks = _Components.BlackBox?.Hooks }
                 .Register(_Components.App, authenticate, _Components.AuthorizationService);
 
+            new VesselCheckoutRoutes(new VesselCheckoutService(_Components.Database, _Components.HarborConnectionManager,
+                _Components.VesselHosts, _Components.AskTurns?.HarborCheckouts))
+                .Register(_Components.App, authenticate, _Components.AuthorizationService);
+
             // Vessel import (bulk onboarding)
             new VesselImportRoutes(_Components.VesselImportService, _Components.FleetCategorizationService, _Components.Logging)
                 .Register(_Components.App, authenticate, _Components.AuthorizationService);

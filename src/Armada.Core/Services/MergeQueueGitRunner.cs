@@ -54,6 +54,12 @@ namespace Armada.Core.Services
         /// <exception cref="TimeoutException">Thrown when git does not finish in time.</exception>
         internal async Task<HostCommandResult> RunGitCaptureAsync(MergeQueueHost host, string workingDir, CancellationToken token, params string[] args)
         {
+            if (host.LocalCheckout != null && GitRefWriteClassifier.WritesSharedRefs(args))
+            {
+                GitService git = await LocalCheckoutBinding.ValidateAsync(_Queue.Git, host.LocalCheckout, token).ConfigureAwait(false);
+                GitProcessResult captured = await git.Processes.ExecuteProcessAsync(workingDir, "git", token, args).ConfigureAwait(false);
+                return new HostCommandResult { ExitCode = captured.ExitCode, StandardOutput = captured.StandardOutput, StandardError = captured.StandardError };
+            }
             string display = String.Join(" ", args);
             if (host.IsHarbor)
             {
@@ -192,6 +198,8 @@ namespace Armada.Core.Services
                     _Queue.Logging.Warn(_Header + "cleanup error for " + worktreePath + ": " + ex.ToString());
                 }
 
+                if (host.LocalCheckout != null) return; // Detached integration has no temporary branch to delete.
+
                 // Integration branch names carry the time to the second, so an entry requeued within the same second
                 // gets the same name: a branch left behind here would be reattached, still built on the old target.
                 try
@@ -232,6 +240,17 @@ namespace Armada.Core.Services
         internal async Task CreateIntegrationWorktreeAsync(MergeQueueHost host, MergeQueueGroupState state, string integrationPath, string integrationBranch, string targetBranch, CancellationToken token)
         {
             bool fetch = state.NeedsFetch(host);
+            if (host.LocalCheckout != null)
+            {
+                // Merge the candidate on a detached worktree. Neither preparation nor cleanup owns any local branch.
+                GitService git = await LocalCheckoutBinding.ValidateAsync(_Queue.Git, host.LocalCheckout, token).ConfigureAwait(false);
+                string checkout = host.LocalCheckout.WorkingDirectory!;
+                LocalCheckoutBinding.RequireNewDockPath(checkout, host.IntegrationRoot, integrationPath);
+                string commit = await LocalCheckoutBinding.FetchTipAsync(git, checkout, targetBranch, token).ConfigureAwait(false);
+                _Queue.MarkFetched(host, state);
+                await git.Processes.RunGitAsync(checkout, token, "worktree", "add", "--detach", integrationPath, commit).ConfigureAwait(false);
+                return;
+            }
             if (host.IsHarbor)
             {
                 // The Harbor's repository is often the user's own checkout: leave its branches alone and build the
@@ -260,6 +279,7 @@ namespace Armada.Core.Services
         /// </summary>
         internal async Task PruneLeftoverIntegrationsAsync(MergeQueueHost host, MergeQueuePass pass, CancellationToken token)
         {
+            if (host.LocalCheckout != null) return;
             if (!pass.TryClaimPrune((host.HarborId ?? "admiral") + "|" + host.RepoPath)) return;
 
             try
@@ -394,7 +414,12 @@ namespace Armada.Core.Services
         /// </summary>
         internal async Task<bool?> IsBranchMergedAsync(MergeQueueHost host, string branchName, string targetBranch, bool fetch, CancellationToken token)
         {
-            if (fetch)
+            if (fetch && host.LocalCheckout != null)
+            {
+                GitService git = await LocalCheckoutBinding.ValidateAsync(_Queue.Git, host.LocalCheckout, token).ConfigureAwait(false);
+                await LocalCheckoutBinding.FetchTipAsync(git, host.LocalCheckout.WorkingDirectory!, targetBranch, token).ConfigureAwait(false);
+            }
+            else if (fetch)
             {
                 HostCommandResult fetched = await RunGitCaptureAsync(host, host.RepoPath, token, "fetch", "--quiet", "origin").ConfigureAwait(false);
                 if (!fetched.Success) _Queue.Logging.Debug(_Header + "fetch before merged check failed in " + host.RepoPath + ": " + fetched.StandardError.Trim());

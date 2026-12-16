@@ -9,6 +9,7 @@ namespace Armada.Server
     using Armada.Core.Models;
     using Armada.Core.Services.Interfaces;
     using Armada.Core.Settings;
+    using Armada.Server.Ask;
 
     /// <summary>Shared scoped selection history and preview access for REST and MCP callers.</summary>
     public sealed class CaptainSelectionAccessService
@@ -103,9 +104,19 @@ namespace Armada.Server
         public async Task<CaptainSelectionPreview> PreviewTargetAsync(AuthContext caller, CaptainTargetPreviewRequest request, CancellationToken token = default)
         {
             ArgumentNullException.ThrowIfNull(request);
-            RequireCaller(caller);
+            ArgumentNullException.ThrowIfNull(caller);
+            // Only this synthetic preview accepts an Ask identity. Keep the mission and history guards intact.
+            bool fromAsk = caller.AskThreadId != null;
+            if (fromAsk)
+            {
+                await AskReadScope.RequireOwnerAsync(_Database, caller, token).ConfigureAwait(false);
+                if (request.TenantId != null && request.TenantId != caller.TenantId
+                    || request.UserId != null && request.UserId != caller.UserId)
+                    throw new UnauthorizedAccessException("An Ask preview cannot change the conversation owner or tenant.");
+            }
+            else RequireCaller(caller);
             request.TenantId = caller.IsAdmin && !String.IsNullOrWhiteSpace(request.TenantId) ? request.TenantId.Trim() : caller.TenantId;
-            request.UserId = caller.IsAdmin || caller.IsTenantAdmin ? null : caller.UserId;
+            request.UserId = Owner(caller);
             if (request.Target != null)
             {
                 request.Target.Validate();
@@ -125,7 +136,8 @@ namespace Armada.Server
             if (!String.IsNullOrWhiteSpace(request.VesselId))
             {
                 Vessel? vessel = await _Database.Vessels.ReadAsync(request.VesselId, token).ConfigureAwait(false);
-                if (vessel == null || vessel.TenantId != request.TenantId) throw new KeyNotFoundException("Vessel " + request.VesselId + " was not found.");
+                if (vessel == null || vessel.TenantId != request.TenantId || fromAsk && request.UserId != null && vessel.UserId != request.UserId)
+                    throw new KeyNotFoundException("Vessel " + request.VesselId + " was not found.");
             }
             return await _Missions.PreviewCaptainTargetAsync(request, token).ConfigureAwait(false);
         }

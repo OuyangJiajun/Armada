@@ -30,6 +30,9 @@ namespace Armada.Core.Services
         /// </summary>
         public Func<string, string?>? TerminalLauncher { get; set; } = null;
 
+        /// <summary>Persist a verified repository mapping on managed hosts. Other hosts reject Bind.</summary>
+        public Action<HarborRepositoryMapping>? SaveCheckout { get; set; }
+
         #endregion
 
         #region Private-Members
@@ -87,6 +90,9 @@ namespace Armada.Core.Services
                 HarborDockSettings settings = CurrentSettings();
                 switch (request.Operation)
                 {
+                    case HarborDockOperationEnum.Bind:
+                        result = await BindAsync(settings, request, token).ConfigureAwait(false);
+                        break;
                     case HarborDockOperationEnum.Resolve:
                         result = await ResolveAsync(settings, request, token).ConfigureAwait(false);
                         break;
@@ -394,12 +400,51 @@ namespace Armada.Core.Services
             return !String.IsNullOrWhiteSpace(checkout) && PathCanonicalizer.AreEquivalent(checkout!, root);
         }
 
+        private static Armada.Core.Models.Vessel BoundVessel(HarborDockRequest request, string path)
+        {
+            return new Armada.Core.Models.Vessel
+            {
+                Id = request.VesselId,
+                RepoUrl = request.RepoUrl,
+                WorkingDirectory = path,
+                LocalPath = Path.Combine(path, ".git"),
+                DefaultBranch = request.VesselDefaultBranch ?? request.DefaultBranch
+            };
+        }
+
+        private async Task<HarborDockResult> BindAsync(HarborDockSettings settings, HarborDockRequest request, CancellationToken token)
+        {
+            Action<HarborRepositoryMapping>? save = SaveCheckout;
+            if (save == null) return new HarborDockResult { Message = "This Harbor does not support dashboard binding." };
+            string path = (request.CheckoutPath ?? String.Empty).Trim();
+            if (!Path.IsPathFullyQualified(path) || path.Replace('\\', '/').StartsWith("//", StringComparison.Ordinal)
+                || String.IsNullOrWhiteSpace(request.VesselId) || String.IsNullOrWhiteSpace(request.RepoUrl))
+                return new HarborDockResult { Message = "Provide a vessel and an absolute local checkout path." };
+            path = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+            if (HarborDockSettings.IsSameOrUnder(path, settings.DocksDirectory) || HarborDockSettings.IsSameOrUnder(settings.DocksDirectory, path))
+                return new HarborDockResult { Message = "Checkouts must be separate from the docks folder." };
+
+            await LocalCheckoutBinding.ValidateAsync(_Git, BoundVessel(request, path), token).ConfigureAwait(false);
+            token.ThrowIfCancellationRequested();
+            save(new HarborRepositoryMapping(request.VesselId, path) { RequireFreshOrigin = true });
+            lock (_CheckoutCacheLock) _CheckoutCache.Clear();
+            return new HarborDockResult
+            {
+                Success = true,
+                Source = HarborRepositorySourceEnum.Mapped,
+                RequireFreshOrigin = true,
+                CheckoutPath = path,
+                RepositoryPath = path
+            };
+        }
+
         private async Task<HarborDockResult> ResolveAsync(HarborDockSettings settings, HarborDockRequest request, CancellationToken token)
         {
             HarborRepositoryLocation location = await _Locator.LocateAsync(settings, request.VesselId, request.VesselName, request.RepoUrl, token).ConfigureAwait(false);
             return new HarborDockResult
             {
                 Success = location.Source != HarborRepositorySourceEnum.None,
+                RequireFreshOrigin = HarborRepositoryLocator.FindMapping(settings, request.VesselId, request.VesselName)?.RequireFreshOrigin == true,
                 Message = location.Message,
                 Source = location.Source,
                 RepositoryPath = location.RepositoryPath,
@@ -428,7 +473,18 @@ namespace Armada.Core.Services
             {
                 string defaultBranch = String.IsNullOrWhiteSpace(request.DefaultBranch) ? "main" : request.DefaultBranch.Trim();
                 string headCommit;
-                if (location.Source == HarborRepositorySourceEnum.Clone)
+                bool bound = HarborRepositoryLocator.FindMapping(settings, request.VesselId, request.VesselName)?.RequireFreshOrigin == true;
+                if (request.RequireFreshOrigin && !bound)
+                    return new HarborDockResult { Message = "Bind the existing checkout on this Worker before dispatch." };
+                if (bound)
+                {
+                    if (location.Source != HarborRepositorySourceEnum.Mapped || String.IsNullOrWhiteSpace(location.CheckoutPath))
+                        return new HarborDockResult { Message = "The bound checkout is unavailable." };
+                    Armada.Core.Models.Vessel vessel = BoundVessel(request, location.CheckoutPath);
+                    headCommit = await LocalCheckoutBinding.AddWorktreeAsync(_Git, vessel, settings.DocksDirectory,
+                        worktreePath, request.BranchName!, defaultBranch, request.Resume, token).ConfigureAwait(false);
+                }
+                else if (location.Source == HarborRepositorySourceEnum.Clone)
                 {
                     await EnsureCloneAsync(repositoryPath, request.RepoUrl!, settings, token).ConfigureAwait(false);
                     await RemoveStaleWorktreeAsync(repositoryPath, worktreePath, settings, token).ConfigureAwait(false);
@@ -596,7 +652,9 @@ namespace Armada.Core.Services
             }
 
             TryDeleteDirectory(worktreePath, settings);
-            if (repositoryPath != null && Directory.Exists(repositoryPath))
+            // Do not prune the developer's unrelated, temporarily unavailable worktrees.
+            if (String.IsNullOrEmpty(request.CheckoutPath) && repositoryPath != null && Directory.Exists(repositoryPath)
+                && HarborDockSettings.IsSameOrUnder(repositoryPath, settings.ReposDirectory))
                 await RunGitAsync(repositoryPath, token, "worktree", "prune").ConfigureAwait(false);
 
             if (Directory.Exists(worktreePath))

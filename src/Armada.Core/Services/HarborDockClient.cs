@@ -66,6 +66,16 @@ namespace Armada.Core.Services
             return Harbors.SendDockAsync(harborId, request, ResolveTimeoutMs, token);
         }
 
+        /// <summary>Have a Worker verify an existing checkout and save the mapping.</summary>
+        public Task<HarborDockResult?> BindAsync(string harborId, Vessel vessel, string checkoutPath, CancellationToken token = default)
+        {
+            ArgumentNullException.ThrowIfNull(vessel);
+            ArgumentException.ThrowIfNullOrWhiteSpace(checkoutPath);
+            HarborDockRequest request = NewRequest(HarborDockOperationEnum.Bind, vessel);
+            request.CheckoutPath = checkoutPath;
+            return Harbors.SendDockAsync(harborId, request, ResolveTimeoutMs, token);
+        }
+
         /// <summary>
         /// Have a Harbor create a mission dock.
         /// </summary>
@@ -75,13 +85,17 @@ namespace Armada.Core.Services
         /// <param name="dockName">Dock folder name (the mission identifier).</param>
         /// <param name="token">Cancellation token.</param>
         /// <param name="baseBranch">Start point for a new branch, or null for the vessel default.</param>
+        /// <param name="resume">A previous mission dock owns this branch.</param>
         /// <returns>The result, or null when the Harbor did not answer in time.</returns>
         /// <exception cref="InvalidOperationException">Thrown when the Harbor is not connected or does not host docks.</exception>
-        public Task<HarborDockResult?> ProvisionAsync(string harborId, Vessel vessel, string branchName, string dockName, CancellationToken token = default, string? baseBranch = null)
+        public Task<HarborDockResult?> ProvisionAsync(string harborId, Vessel vessel, string branchName, string dockName, CancellationToken token = default, string? baseBranch = null, bool resume = false)
         {
             if (vessel == null) throw new ArgumentNullException(nameof(vessel));
             HarborDockRequest request = NewRequest(HarborDockOperationEnum.Provision, vessel);
             request.BranchName = branchName;
+            request.VesselDefaultBranch = request.DefaultBranch;
+            request.Resume = resume;
+            request.RequireFreshOrigin = LocalCheckoutBinding.IsConfigured(vessel);
             // A new branch starts at DefaultBranch on the Harbor; a forking hierarchy child starts at its parent's branch.
             if (!String.IsNullOrWhiteSpace(baseBranch)) request.DefaultBranch = baseBranch!;
             request.DockName = dockName;
@@ -107,6 +121,7 @@ namespace Armada.Core.Services
                 VesselId = dock.VesselId,
                 VesselName = vessel?.Name ?? dock.VesselId,
                 WorktreePath = dock.WorktreePath,
+                CheckoutPath = dock.CheckoutPath,
                 RepositoryPath = dock.RepositoryPath
             };
             return Harbors.SendDockAsync(dock.HarborId!, request, ReclaimTimeoutMs, token);

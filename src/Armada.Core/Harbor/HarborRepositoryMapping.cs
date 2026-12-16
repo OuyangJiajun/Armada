@@ -17,6 +17,9 @@ namespace Armada.Core.Harbor
         /// </summary>
         public string Path { get; set; } = string.Empty;
 
+        /// <summary>Require an exact origin match and fresh worktree base for dashboard bindings.</summary>
+        public bool RequireFreshOrigin { get; set; }
+
         #endregion
 
         #region Constructors-and-Factories

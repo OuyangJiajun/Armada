@@ -36,7 +36,8 @@ namespace Armada.Server.Ask
         public const string ThreadInstructions =
             "You are answering in an Ask Armada conversation. Use Armada's MCP tools (server \"armada\") to look things up and to start work. "
             + "When the user asks for changes or other work on a repository, strongly prefer dispatching missions (dispatch or create_mission) over doing the work yourself in this conversation. "
-            + "Read-only tools run immediately. Any tool that changes state is not executed right away: it becomes a proposal that the user approves or rejects in this conversation. "
+            + "Use inspect_vessel_checkouts with checkRemote=true to verify per-host checkout reuse and origin access before dispatching to existing checkouts. "
+            + "Read-only tools run immediately. Other calls follow this conversation's approval setting. "
             + "When a tool result says \"Proposed as aap_... and waiting for the user's approval\", do not retry the call; tell the user in one or two sentences what you proposed and that it is waiting for their approval. "
             + "Work started from this conversation is tracked here automatically, so you do not need to poll it. Keep answers short and concrete.";
 
@@ -423,7 +424,10 @@ namespace Armada.Server.Ask
             // A customized ask.system template that predates the black box guidance still gets it (appended once).
             builder.AppendLine(AskBlackBoxGuidance.WithSection(systemPrompt?.Trim())).AppendLine();
             if (captain != null && !String.IsNullOrWhiteSpace(captain.SystemInstructions)) builder.AppendLine(captain.SystemInstructions.Trim()).AppendLine();
-            builder.AppendLine(ThreadInstructions).AppendLine();
+            builder.AppendLine(ThreadInstructions);
+            builder.AppendLine(thread.AutoApprove
+                ? "Auto-approve is on. Authorized proposals run immediately. Only start work requested by the user."
+                : "Auto-approve is off. Wait for the user to decide pending proposals.").AppendLine();
 
             if (!String.IsNullOrWhiteSpace(focus)) builder.AppendLine(focus!.Trim()).AppendLine();
 

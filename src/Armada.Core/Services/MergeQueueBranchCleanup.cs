@@ -70,6 +70,7 @@ namespace Armada.Core.Services
             {
                 Mission? mission = await _Queue.ReadMissionAsync(entry.MissionId, entry.TenantId, token).ConfigureAwait(false);
                 Dock? dock = await _Queue.Hosts.FindBranchDockAsync(entry, mission, token).ConfigureAwait(false);
+                if (!String.IsNullOrEmpty(dock?.CheckoutPath)) return;
                 if (_Queue.Hosts.IsWaitingOnHarbor(dock))
                 {
                     _Queue.Logging.Info(_Header + "keeping branch " + entry.BranchName + " of entry " + entry.Id + ": Harbor " + dock!.HarborId + " is not connected");
@@ -84,7 +85,7 @@ namespace Armada.Core.Services
                 return;
             }
 
-            if (host == null) return;
+            if (host == null || host.LocalCheckout != null) return;
 
             bool? merged = null;
             try

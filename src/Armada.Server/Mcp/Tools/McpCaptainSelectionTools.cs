@@ -23,7 +23,7 @@ namespace Armada.Server.Mcp.Tools
             register("get_captain_selection", "Read the current admitted attempt and latest retained decision for a visible mission. No account keys are returned.", missionSchema,
                 async args => selections == null ? (object)McpToolError.Unavailable("Selection service unavailable.") : await selections.SummaryAsync(McpToolHelpers.ResolveCallerContext(), Read(args, options).MissionId ?? throw new ArgumentException("missionId is required.")).ConfigureAwait(false));
             object previewSchema = new { type = "object", properties = new {
-                missionId = new { type = "string", description = "Visible mission to preview; omit to preview a target without a mission" },
+                missionId = new { type = "string", description = "Visible mission to preview. Omit for a target preview. Ask Armada supports only target previews." },
                 target = McpCaptainTargetSchema.Build("Captain target to preview when missionId is omitted (any Claude Code, lowest usage Codex, a login, a captain)"),
                 persona = new { type = "string", description = "Routing persona when missionId is omitted, for example Worker or Judge" },
                 vesselId = new { type = "string", description = "Vessel the work would run on when missionId is omitted" },
@@ -33,9 +33,12 @@ namespace Armada.Server.Mcp.Tools
                 async args => {
                     if (selections == null) return (object)McpToolError.Unavailable("Selection service unavailable.");
                     CaptainSelectionToolArgs request = Read(args, options);
+                    AuthContext caller = McpToolHelpers.ResolveCallerContext();
+                    if (caller.AskThreadId != null && request.MissionId != null)
+                        return (object)McpToolError.Forbidden("Ask Armada can preview a target only. Omit missionId.");
                     if (String.IsNullOrWhiteSpace(request.MissionId))
-                        return await selections.PreviewTargetAsync(McpToolHelpers.ResolveCallerContext(), new CaptainTargetPreviewRequest { Target = request.Target, Persona = request.Persona, VesselId = request.VesselId, Tier = request.Tier, PageSize = request.PageSize }).ConfigureAwait(false);
-                    return await selections.PreviewAsync(McpToolHelpers.ResolveCallerContext(), request.MissionId, request.PageNumber, request.PageSize).ConfigureAwait(false);
+                        return await selections.PreviewTargetAsync(caller, new CaptainTargetPreviewRequest { Target = request.Target, Persona = request.Persona, VesselId = request.VesselId, Tier = request.Tier, PageSize = request.PageSize }).ConfigureAwait(false);
+                    return await selections.PreviewAsync(caller, request.MissionId, request.PageNumber, request.PageSize).ConfigureAwait(false);
                 });
             object priorityPreviewSchema = new { type = "object", properties = new {
                 persona = new { type = "string", description = "Persona whose captain priorities to preview, for example Worker or Judge; omit for Worker" },

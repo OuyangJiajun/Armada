@@ -104,7 +104,7 @@ namespace Armada.Core.Harbor
             copy.DocksDirectory = DocksDirectory;
             copy.ReposDirectory = ReposDirectory;
             foreach (HarborRepositoryMapping mapping in Repositories ?? new List<HarborRepositoryMapping>())
-                if (mapping != null) copy.Repositories.Add(new HarborRepositoryMapping(mapping.Vessel, mapping.Path));
+                if (mapping != null) copy.Repositories.Add(new HarborRepositoryMapping(mapping.Vessel, mapping.Path) { RequireFreshOrigin = mapping.RequireFreshOrigin });
             copy.RepositoryRoots = new List<string>(RepositoryRoots ?? new List<string>());
             return copy;
         }
