@@ -52,13 +52,14 @@ export const navModelSections: NavModelSection[] = [
     label: 'OPERATIONS',
     matchers: [
       '/inbox', '/dispatch', '/fleet-actions', '/planning', '/backlog', '/objectives', '/voyages', '/missions', '/merge-queue',
-      '/activity', '/history', '/requests', '/events', '/signals', '/jobs', '/blackbox',
+      '/codex-watch', '/activity', '/history', '/requests', '/events', '/signals', '/jobs', '/blackbox',
     ],
     items: [
       { to: '/inbox', label: 'Needs You', tooltip: 'Reviews, failures, and stalls awaiting your attention', icon: 'needsYou' },
       { to: '/dispatch', label: 'Dispatch', tooltip: 'Send work to vessels, plan with a captain on the Planning tab, and capture and refine backlog on the Backlog tab', icon: 'dispatch' },
       { to: '/fleet-actions', label: 'Fleet Actions', tooltip: 'Run a command or mission across many vessels and watch each run', icon: 'fleetActions' },
       { to: '/missions', label: 'Missions', tooltip: 'Work units, plus Voyages, the full Merge Queue, and the Black Box of failures as tabs', icon: 'missions' },
+      { to: '/codex-watch', label: 'Codex 监控', tooltip: '多机任务实时日志与阻塞提醒', icon: 'activity' },
       { to: '/activity', label: 'Activity', tooltip: 'One log across requests, events, signals, history, token usage and captain usage.', icon: 'activity' },
     ],
   },

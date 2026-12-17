@@ -1444,6 +1444,7 @@ export const approveMissionReview = (id: string, options?: { comment?: string; c
 export const denyMissionReview = (id: string, options?: { comment?: string; action?: 'RetryStage' | 'FailPipeline' }) =>
   post<Mission>(`/api/v1/missions/${id}/review/deny`, { comment: options?.comment || undefined, action: options?.action || undefined });
 export const getMissionDiff = (id: string) => get<DiffResult>(`/api/v1/missions/${id}/diff`, { timeout: 30000 });
+export const getMissionLogSlice = (id: string, offset: number, lines: number) => get<LogResult>(`/api/v1/missions/${encodeURIComponent(id)}/log?offset=${offset}&lines=${lines}`, { timeout: 9000 });
 export const getMissionLog = (id: string, lines = 500) => get<LogResult>(`/api/v1/missions/${id}/log?lines=${lines}`);
 export const getMissionInstructions = (id: string) => get<InstructionsResult>(`/api/v1/missions/${id}/instructions`);
 

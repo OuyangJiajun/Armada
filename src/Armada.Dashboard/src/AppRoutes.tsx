@@ -8,6 +8,7 @@ import { BlackBoxRedirect, CliPermissionsRedirect, PlanningRedirect, LegacyPageR
  * MemoryRouter with its own slim shell (src/Armada.VSCode/webview/dashboard).
  */
 
+const CodexWatch = lazy(() => import('./pages/CodexWatch'));
 const NotFound = lazy(() => import('./pages/NotFound'));
 const Dashboard = lazy(() => import('./pages/Dashboard'));
 const ObjectiveDetail = lazy(() => import('./pages/ObjectiveDetail'));
@@ -95,6 +96,7 @@ export default function AppRoutes({ layout }: { layout: ReactNode }) {
         <Route path="model-profiles" element={<LegacyPageRedirect to="/captains?tab=profiles" />} />
         <Route path="model-profiles/:id" element={<ModelProfileDetail />} />
 
+        <Route path="codex-watch" element={<CodexWatch />} />
         <Route path="missions" element={<MissionsHub />} />
         <Route path="missions/:id" element={<MissionDetail />} />
 
