@@ -4,6 +4,9 @@ import { listCaptains, listHarbors, listMissionSummaries, listCliPermissionReque
 import { listAll } from '../api/paging';
 import { useWebSocket } from '../context/WebSocketContext';
 import { clean, live, selectMissions, tail, warning, type Station } from './codexFeed';
+import { budgetKey, budgetReached, latestMeter, loadBudget } from './codexMeter';
+import { PageUsage, TaskUsage } from './CodexUsage';
+import type { MissionSummary } from '../types/models';
 import './CodexWatch.css';
 
 const labels: Record<string,string> = {
@@ -14,6 +17,8 @@ const clock = (value:number|string) => new Date(value).toLocaleTimeString('zh-CN
 const key = (row:Station) => row.mission?.id ?? row.captain?.id ?? '';
 const short = (line:string) => line.replace(/^> Running ".*?pwsh\.exe" -Command /i,'› ').replace(/^> /,'');
 const empty = () => ({lines:[],changed:Date.now(),total:0,unavailable:true});
+const sameRun = (row: Station, m: MissionSummary) =>
+  row.mission?.id === m.id && row.mission.startedUtc === m.startedUtc;
 
 async function snapshot(prev:Station[]) {
   const [captains,missions,hosts,permissions] = await Promise.all([
@@ -47,7 +52,7 @@ async function snapshot(prev:Station[]) {
       }
       return;
     }
-    const old=prev.find(r=>key(r)===m.id && r.mission?.startedUtc===m.startedUtc);
+    const old=prev.find(r=>sameRun(r,m));
     if (old?.mission?.status===m.status && !live(m.status) && old.feed?.lines.length && !old.feed.unavailable)
       row.feed=old.feed;
     else row.feed=await tail(m.id,old?.feed).catch(()=>({...old?.feed || empty(),unavailable:true}));
@@ -55,7 +60,9 @@ async function snapshot(prev:Station[]) {
   return {rows, partial:[!hosts && '执行机状态', !permissions && '权限请求'].filter(Boolean).join('、')};
 }
 
-function StationCard({row,alert}:{row:Station;alert:string}) {
+type Card = { row: Station; alert: string; budget: number; over: boolean };
+
+function StationCard({row,alert,budget,over,now,onSave}:Card & {now:number;onSave:(value:number)=>void}) {
   const {captain:c,mission:m,feed}=row;
   const [full,setFull]=useState(false);
   const [follow,setFollow]=useState(true);
@@ -67,14 +74,18 @@ function StationCard({row,alert}:{row:Station;alert:string}) {
     if (follow && box.current) box.current.scrollTop=box.current.scrollHeight;
   },[feed,follow,full]);
   const status=m ? labels[m.status] || m.status : '空闲';
-  return <article className={'cw-card'+(alert?' cw-alert':'')}>
+  return <article className={'cw-card'+(alert || over?' cw-alert':'')}>
     <header><strong>{c?.name || '未分配任务'}</strong>
-      <span className={alert?'cw-danger':m && live(m.status)?'cw-live':''}>{alert || status}</span></header>
+      <span className={m && live(m.status)?'cw-live':''}>{status}</span></header>
+    {(alert || over) && <div className="cw-line cw-danger" role="alert">
+      {alert && <span>{alert}</span>}{over && <span>已达提醒预算</span>}
+    </div>}
     <div className="cw-meta">{row.host} · {c?.lastHeartbeatUtc ? '心跳 '+clock(c.lastHeartbeatUtc) : status}
       {feed && <span> · 日志 {feed.total} 行</span>}</div>
     {m ? <Link to={'/missions/'+m.id} target="_blank">{m.title} ↗</Link> : <div>暂无任务</div>}
     {row.reason && <div className="cw-danger">{row.reason}</div>}
     {alert==='等待权限审批' && <Link to="/inbox" target="_blank">打开待处理事项 ↗</Link>}
+    {m && <TaskUsage row={row} now={now} budget={budget} onSave={onSave} />}
     {output && <p title={short(output)}>{short(output)}</p>}
     <div className="cw-output" ref={box} tabIndex={0} onScroll={e=>{
       const el=e.currentTarget;
@@ -96,19 +107,46 @@ export default function CodexWatch() {
   const [only,setOnly]=useState(false);
   const [notify,setNotify]=useState(()=>'Notification' in window && Notification.permission==='granted' && localStorage.getItem('armada.watch.notify')==='yes');
   const [hint,setHint]=useState('');
+  const [budgets,setBudgets]=useState<Record<string,number>>({});
+  function saveBudget(id:string,value:number) {
+    setBudgets(old=>({...old,[id]:value}));
+    try { localStorage.setItem(budgetKey(id),String(value)); }
+    catch { setHint('预算仅在本页生效，浏览器无法保存设置'); }
+  }
   const {subscribe}=useWebSocket();
   const refresh=useRef(()=>{});
   const sent=useRef(new Set<string>());
   useEffect(()=>{
     let stopped=false, busy=false, last:Station[]=[];
+    // Meter requests run independently so a missing or slow collector never holds up the log.
+    const pending=new Set<string>();
+    async function pollMeter(mission:MissionSummary) {
+      if (pending.has(mission.id)) return;
+      pending.add(mission.id);
+      const reading=await latestMeter(mission.id).then(
+        meter=>({meter,meterError:false}), ()=>({meterError:true}),
+      );
+      pending.delete(mission.id);
+      if (stopped || !last.some(row=>sameRun(row,mission))) return;
+      last=last.map(row=>sameRun(row,mission) ? {...row,...reading} : row);
+      setRows(last);
+    }
     async function poll() {
       if(stopped || busy) return;
       busy=true;
       try {
         const next=await snapshot(last);
         if(stopped) return;
+        for (const row of next.rows) {
+          const mission=row.mission;
+          if (!mission) continue;
+          const old=last.find(r=>sameRun(r,mission));
+          row.meter=old?.meter;
+          row.meterError=old?.meterError;
+        }
         last=next.rows;
         setRows(last);
+        for (const row of last) if (row.mission) void pollMeter(row.mission);
         setError(next.partial ? '无法读取'+next.partial : '');
         setUpdated(Date.now());
       } catch {
@@ -123,8 +161,12 @@ export default function CodexWatch() {
     });
     return ()=>{stopped=true;clearInterval(timer);unsub();};
   },[subscribe]);
-  const cards=rows.map(row=>({row,alert:warning(row,updated,minutes)}));
-  const problems=cards.filter(item=>item.alert);
+  const cards=rows.map(row=>{
+    const id=row.mission?.id;
+    const budget=id ? budgets[id] ?? loadBudget(id) : 0;
+    return {row,alert:warning(row,updated,minutes),budget,over:budgetReached(row.meter,budget)};
+  });
+  const problems=cards.filter(item=>item.alert || item.over);
   const count=problems.length+(error?1:0);
   useEffect(()=>{
     const title=document.title;
@@ -141,11 +183,20 @@ export default function CodexWatch() {
   },[count]);
   useEffect(()=>{
     if(!notify) return;
-    const notices=problems.map(({row,alert})=>({id:key(row)+alert,text:(row.captain?.name || '任务')+' · '+alert}));
+    const notices:{id:string;text:string;once?:string}[]=[];
+    for(const {row,alert,over,budget} of problems) {
+      const name=row.captain?.name || row.mission?.title || '任务';
+      if(alert) notices.push({id:key(row)+alert,text:name+' · '+alert});
+      if(over) notices.push({id:budgetKey(key(row))+'.'+budget, once:budgetKey(key(row))+'.notified',
+        text:name+' · 比较量已达 '+budget.toLocaleString('zh-CN')+'，仅提醒'});
+    }
     if(error) notices.push({id:error,text:error});
     for(const n of notices) if(!sent.current.has(n.id)) {
+      // Retain the last budget notice across reloads and temporary meter outages.
+      try { if(n.once && localStorage.getItem(n.once)===n.id) continue; } catch { /* in-memory only */ }
       try { const toast=new Notification('Armada · 需要关注',{body:n.text,tag:n.id});
         toast.onclick=()=>{window.focus();toast.close();};
+        try { if(n.once) localStorage.setItem(n.once,n.id); } catch { /* in-memory only */ }
       } catch {setNotify(false);setHint('系统通知不可用，请关注标签页标题');}
     }
     sent.current=new Set(notices.map(n=>n.id));
@@ -169,10 +220,12 @@ export default function CodexWatch() {
       <button onClick={()=>refresh.current()}>刷新</button>
       <Link to="/inbox" target="_blank">待处理事项 ↗</Link>
     </div>
-    <div className="cw-meta">保持本页打开以接收提醒。静默按心跳或本页观察到的输出计算，长命令也可能触发。只读监控，不调用模型。</div>
+    <div className="cw-meta">打开本页接收提醒。心跳中断或静默可能由长命令引起，不代表任务停止。监控只读，不调用模型，也不会停止任务。</div>
+    <PageUsage rows={rows} now={updated} />
     {hint && <div role="status">{hint}</div>}
     {error && <div role="alert" className="cw-danger">{error}</div>}
     {updated>0 && !(only?problems:cards).length && <p>{only?'目前没有待关注项':'暂无可见的 Codex 执行机'}</p>}
-    <div className="cw-grid">{(only?problems:cards).map(item=><StationCard key={key(item.row)} {...item}/>)}</div>
+    <div className="cw-grid">{(only?problems:cards).map(item=><StationCard key={key(item.row)}
+      {...item} now={updated} onSave={value=>saveBudget(key(item.row),value)}/>)}</div>
   </section>;
 }
